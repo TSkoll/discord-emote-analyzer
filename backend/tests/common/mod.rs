@@ -749,6 +749,11 @@ impl TestEnv {
         self.request(Method::GET, uri, None, None, None, None).await
     }
 
+    pub async fn get_with_cookie(&self, uri: &str, cookie: &str) -> TestResponse {
+        self.request(Method::GET, uri, None, Some(cookie), None, None)
+            .await
+    }
+
     pub async fn get(&self, uri: &str, session: &Session) -> TestResponse {
         self.request(Method::GET, uri, None, Some(&session.cookie), None, None)
             .await
@@ -782,8 +787,8 @@ impl TestEnv {
         .await
     }
 
-    /// Complete the authorization-code + PKCE flow against the mock Discord server.
-    pub async fn login_user(&self, user_id: &str) -> Session {
+    /// Start an OAuth login and return `(state, cookie-pair)` for the browser-bound state.
+    pub async fn start_oauth(&self) -> (String, String) {
         let login = self.get_anon("/api/auth/login").await;
         assert!(
             login.status.is_redirection(),
@@ -807,14 +812,33 @@ impl TestEnv {
             Some("S256")
         );
         assert!(params.contains_key("code_challenge"));
+        assert_eq!(
+            params.get("client_id").map(String::as_str),
+            Some("client-id")
+        );
+        assert_eq!(
+            params.get("redirect_uri").map(String::as_str),
+            Some("http://localhost:5173/api/auth/callback")
+        );
         let state = params.get("state").expect("state param").clone();
 
+        let state_cookie = find_cookie(&login, "eva_oauth_state").expect("OAuth state cookie");
+        let set_cookie =
+            find_set_cookie_header(&login, "eva_oauth_state").expect("OAuth state Set-Cookie");
+        assert!(set_cookie.contains("HttpOnly"));
+        assert!(set_cookie.contains("Path=/api/auth/callback"));
+        (state, state_cookie)
+    }
+
+    /// Complete the authorization-code + PKCE flow against the mock Discord server.
+    pub async fn login_user(&self, user_id: &str) -> Session {
+        let (state, state_cookie) = self.start_oauth().await;
         let code = self.mock.issue_code(user_id);
         let callback_uri = format!(
             "/api/auth/callback?code={}&state={}&iss=https%3A%2F%2Fdiscord.com",
             code, state
         );
-        let callback = self.get_anon(&callback_uri).await;
+        let callback = self.get_with_cookie(&callback_uri, &state_cookie).await;
         assert!(
             callback.status.is_redirection(),
             "callback should redirect, got {}: {}",
@@ -827,13 +851,16 @@ impl TestEnv {
             "callback should land on the app; body: {}",
             callback.body
         );
-        let set_cookie = callback
-            .header("set-cookie")
-            .expect("Set-Cookie header from callback");
-        let cookie_pair = set_cookie.split(';').next().unwrap().trim().to_string();
+        let cookie_pair = find_cookie(&callback, "eva_session").expect("session cookie");
+        let set_cookie =
+            find_set_cookie_header(&callback, "eva_session").expect("session Set-Cookie");
         assert!(cookie_pair.starts_with("eva_session="));
         assert!(set_cookie.contains("HttpOnly"));
         assert!(set_cookie.contains("SameSite=Lax"));
+        let cleared_state = find_set_cookie_header(&callback, "eva_oauth_state")
+            .expect("cleared OAuth state cookie");
+        assert!(cleared_state.contains("Max-Age=0"));
+        assert!(find_cookie(&callback, "eva_oauth_state").is_none());
 
         let me = self
             .request(
@@ -858,6 +885,34 @@ impl TestEnv {
             user_id: user_id.to_string(),
         }
     }
+}
+
+fn set_cookie_headers(resp: &TestResponse) -> Vec<String> {
+    resp.headers
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .map(ToOwned::to_owned)
+        .collect()
+}
+
+fn find_set_cookie_header(resp: &TestResponse, name: &str) -> Option<String> {
+    let prefix = format!("{name}=");
+    set_cookie_headers(resp)
+        .into_iter()
+        .find(|c| c.starts_with(&prefix))
+}
+
+fn find_cookie(resp: &TestResponse, name: &str) -> Option<String> {
+    let prefix = format!("{name}=");
+    set_cookie_headers(resp).into_iter().find_map(|header| {
+        let first = header.split(';').next()?.trim().to_string();
+        if first.starts_with(&prefix) && first.len() > prefix.len() {
+            Some(first)
+        } else {
+            None
+        }
+    })
 }
 
 pub async fn spawn_env(options: TestEnvOptions) -> TestEnv {

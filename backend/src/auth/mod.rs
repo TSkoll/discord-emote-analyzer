@@ -393,8 +393,30 @@ struct CallbackParams {
     iss: Option<String>,
 }
 
+pub const OAUTH_STATE_COOKIE: &str = "eva_oauth_state";
+
 fn redirect_error(code: &str) -> Response {
-    Redirect::to(&format!("/login?error={code}")).into_response()
+    Redirect::to(&error_location(code)).into_response()
+}
+
+fn error_location(code: &str) -> String {
+    format!("/login?error={code}")
+}
+
+fn oauth_state_cookie_header(value: &str, max_age_secs: i64, secure: bool) -> String {
+    let mut cookie = format!(
+        "{OAUTH_STATE_COOKIE}={value}; Path=/api/auth/callback; HttpOnly; SameSite=Lax; Max-Age={max_age_secs}"
+    );
+    if secure {
+        cookie.push_str("; Secure");
+    }
+    cookie
+}
+
+type CallbackOutcome = (String, Option<String>);
+
+fn callback_error(code: &str) -> CallbackOutcome {
+    (error_location(code), None)
 }
 
 async fn login(State(state): State<AppState>) -> Response {
@@ -442,7 +464,16 @@ async fn login(State(state): State<AppState>) -> Response {
     }
 
     match oauth.authorization_url(&state_token, &challenge) {
-        Ok(url) => Redirect::to(&url).into_response(),
+        Ok(url) => {
+            // Bind the single-use state to this browser with a short-lived cookie. The
+            // callback only accepts a state value that matches both the DB row and cookie.
+            let cookie = oauth_state_cookie_header(
+                &state_token,
+                OAUTH_STATE_TTL_MS / 1000,
+                state.config.cookie_secure,
+            );
+            redirect_with_cookie(&url, Some(cookie))
+        }
         Err(err) => {
             tracing::error!(error = %err.summary(), "failed to build Discord authorization URL");
             redirect_error("server_config")
@@ -450,27 +481,58 @@ async fn login(State(state): State<AppState>) -> Response {
     }
 }
 
-async fn callback(State(state): State<AppState>, Query(params): Query<CallbackParams>) -> Response {
+async fn callback(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(params): Query<CallbackParams>,
+) -> Response {
+    let (location, session_cookie) = handle_callback(&state, &headers, params).await;
+    let mut response = Redirect::to(&location).into_response();
+    if let Some(cookie) = session_cookie {
+        add_set_cookie(&mut response, &cookie);
+    }
+    // The short-lived OAuth state cookie is consumed (or stale) after every callback hit.
+    add_set_cookie(
+        &mut response,
+        &oauth_state_cookie_header("", 0, state.config.cookie_secure),
+    );
+    response
+}
+
+async fn handle_callback(
+    state: &AppState,
+    headers: &HeaderMap,
+    params: CallbackParams,
+) -> CallbackOutcome {
     if params.error.is_some() {
-        return redirect_error("access_denied");
+        return callback_error("access_denied");
     }
     if state.config.oauth_config_error().is_some() {
-        return redirect_error("server_config");
+        return callback_error("server_config");
     }
     let (Some(oauth), Some(key)) = (
         state.oauth.as_ref(),
         state.config.token_encryption_key.as_ref(),
     ) else {
-        return redirect_error("server_config");
+        return callback_error("server_config");
     };
     let (Some(code), Some(state_token)) = (params.code.as_deref(), params.state.as_deref()) else {
-        return redirect_error("oauth_failed");
+        return callback_error("oauth_failed");
     };
+
+    // Require the state to match the browser-bound cookie before doing anything else.
+    let Some(cookie_state) = parse_cookie(headers, OAUTH_STATE_COOKIE) else {
+        return callback_error("invalid_state");
+    };
+    if !constant_time_eq(cookie_state.as_bytes(), state_token.as_bytes()) {
+        return callback_error("invalid_state");
+    }
+
     let Some(iss) = params.iss.as_deref() else {
-        return redirect_error("oauth_failed");
+        return callback_error("oauth_failed");
     };
     if iss.trim_end_matches('/') != DISCORD_ISSUER {
-        return redirect_error("oauth_failed");
+        return callback_error("oauth_failed");
     }
 
     let state_hash = sha256_hex(state_token);
@@ -485,31 +547,31 @@ async fn callback(State(state): State<AppState>, Query(params): Query<CallbackPa
 
     let (verifier_enc, expires_at) = match stored {
         Ok(Some(row)) => row,
-        Ok(None) => return redirect_error("invalid_state"),
+        Ok(None) => return callback_error("invalid_state"),
         Err(err) => {
             tracing::error!(error = ?err, "failed to consume OAuth state");
-            return redirect_error("server_config");
+            return callback_error("server_config");
         }
     };
     if expires_at <= now {
-        return redirect_error("invalid_state");
+        return callback_error("invalid_state");
     }
     let code_verifier = match decrypt_secret(key, &verifier_enc) {
         Ok(v) => v,
-        Err(_) => return redirect_error("server_config"),
+        Err(_) => return callback_error("server_config"),
     };
 
     let token = match oauth.exchange_code(code, &code_verifier).await {
         Ok(token) => token,
         Err(err) => {
             tracing::warn!(error = %err.summary(), "Discord OAuth code exchange failed");
-            return redirect_error("oauth_failed");
+            return callback_error("oauth_failed");
         }
     };
     let scopes = token_scopes(&token);
     if !scopes.contains(&"identify") || !scopes.contains(&"guilds") {
         let _ = oauth.revoke_token(&token.access_token).await;
-        return redirect_error("missing_scope");
+        return callback_error("missing_scope");
     }
 
     let user = match state.discord.bearer_current_user(&token.access_token).await {
@@ -517,7 +579,7 @@ async fn callback(State(state): State<AppState>, Query(params): Query<CallbackPa
         Err(err) => {
             tracing::warn!(error = %err.summary(), "Failed to fetch Discord user during login");
             let _ = oauth.revoke_token(&token.access_token).await;
-            return redirect_error("oauth_failed");
+            return callback_error("oauth_failed");
         }
     };
     let guilds = match state.discord.bearer_user_guilds(&token.access_token).await {
@@ -525,21 +587,21 @@ async fn callback(State(state): State<AppState>, Query(params): Query<CallbackPa
         Err(err) => {
             tracing::warn!(error = %err.summary(), "Failed to fetch Discord guilds during login");
             let _ = oauth.revoke_token(&token.access_token).await;
-            return redirect_error("oauth_failed");
+            return callback_error("oauth_failed");
         }
     };
 
     let profile = UserProfile::from(user);
-    if let Err(err) = upsert_user_and_memberships(&state, &profile, &guilds).await {
+    if let Err(err) = upsert_user_and_memberships(state, &profile, &guilds).await {
         tracing::error!(error = ?err, "Failed to persist user during login");
-        return redirect_error("server_config");
+        return callback_error("server_config");
     }
 
     let access_enc = match encrypt_secret(key, &token.access_token) {
         Ok(v) => v,
         Err(err) => {
             tracing::error!(error = ?err, "Failed to encrypt Discord access token");
-            return redirect_error("server_config");
+            return callback_error("server_config");
         }
     };
     let refresh_enc = match token.refresh_token.as_deref() {
@@ -547,7 +609,7 @@ async fn callback(State(state): State<AppState>, Query(params): Query<CallbackPa
             Ok(v) => Some(v),
             Err(err) => {
                 tracing::error!(error = ?err, "Failed to encrypt Discord refresh token");
-                return redirect_error("server_config");
+                return callback_error("server_config");
             }
         },
         None => None,
@@ -580,7 +642,7 @@ async fn callback(State(state): State<AppState>, Query(params): Query<CallbackPa
     .await;
     if let Err(err) = insert {
         tracing::error!(error = ?err, "Failed to create session");
-        return redirect_error("server_config");
+        return callback_error("server_config");
     }
 
     let _ = sqlx::query("DELETE FROM sessions WHERE expires_at <= ?")
@@ -589,12 +651,12 @@ async fn callback(State(state): State<AppState>, Query(params): Query<CallbackPa
         .await;
 
     // Best-effort sync so guild lists work immediately after login.
-    if let Err(err) = crate::api::guilds::sync_bot_guilds(&state).await {
+    if let Err(err) = crate::api::guilds::sync_bot_guilds(state).await {
         tracing::warn!(error = %err.summary(), "Bot guild sync after login failed");
     }
 
     let cookie = session_cookie_header(&session_token, ttl, state.config.cookie_secure);
-    redirect_with_cookie("/", Some(cookie))
+    ("/".to_string(), Some(cookie))
 }
 
 async fn upsert_user_and_memberships(

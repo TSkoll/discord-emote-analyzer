@@ -133,51 +133,74 @@ async fn oauth_callback_validates_issuer_state_and_scope() {
         Some("/login?error=access_denied")
     );
 
-    // Wrong issuer must fail without consuming the state, so the same state can still be used.
-    let login = env.get_anon("/api/auth/login").await;
-    let location = login.header("location").expect("authorize redirect");
-    let authorize_url = url::Url::parse(location).unwrap();
-    let params: std::collections::HashMap<String, String> =
-        authorize_url.query_pairs().into_owned().collect();
-    let state = params.get("state").unwrap().clone();
+    // The state must be bound to the browser via the short-lived state cookie.
+    let (state, state_cookie) = env.start_oauth().await;
+    let code = env.mock.issue_code("admin-1");
+    let no_cookie = env
+        .get_anon(&format!(
+            "/api/auth/callback?code={code}&state={state}&iss=https%3A%2F%2Fdiscord.com"
+        ))
+        .await;
     assert_eq!(
-        params.get("client_id").map(String::as_str),
-        Some("client-id")
+        no_cookie.header("location"),
+        Some("/login?error=invalid_state")
     );
+    let wrong_cookie = env
+        .get_with_cookie(
+            &format!("/api/auth/callback?code={code}&state={state}&iss=https%3A%2F%2Fdiscord.com"),
+            "eva_oauth_state=some-other-state",
+        )
+        .await;
     assert_eq!(
-        params.get("redirect_uri").map(String::as_str),
-        Some("http://localhost:5173/api/auth/callback")
+        wrong_cookie.header("location"),
+        Some("/login?error=invalid_state")
     );
 
+    // A wrong issuer fails without consuming the server-side state.
     let wrong_iss = env
-        .get_anon(&format!(
-            "/api/auth/callback?code=whatever&state={state}&iss=https%3A%2F%2Fevil.example"
-        ))
+        .get_with_cookie(
+            &format!(
+                "/api/auth/callback?code=whatever&state={state}&iss=https%3A%2F%2Fevil.example"
+            ),
+            &state_cookie,
+        )
         .await;
     assert_eq!(
         wrong_iss.header("location"),
         Some("/login?error=oauth_failed")
     );
 
-    let code = env.mock.issue_code("admin-1");
     let good = env
-        .get_anon(&format!(
-            "/api/auth/callback?code={code}&state={state}&iss=https%3A%2F%2Fdiscord.com"
-        ))
+        .get_with_cookie(
+            &format!("/api/auth/callback?code={code}&state={state}&iss=https%3A%2F%2Fdiscord.com"),
+            &state_cookie,
+        )
         .await;
     assert_eq!(good.status, StatusCode::SEE_OTHER);
     assert_eq!(good.header("location"), Some("/"));
+    let set_cookies: Vec<String> = good
+        .headers
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|v| v.to_str().ok().map(ToOwned::to_owned))
+        .collect();
     assert!(
-        good.header("set-cookie")
-            .unwrap()
-            .starts_with("eva_session=")
+        set_cookies.iter().any(|c| c.starts_with("eva_session=")),
+        "session cookie missing: {set_cookies:?}"
+    );
+    assert!(
+        set_cookies
+            .iter()
+            .any(|c| c.starts_with("eva_oauth_state=") && c.contains("Max-Age=0")),
+        "state cookie not cleared: {set_cookies:?}"
     );
 
     // State is single-use.
     let replay = env
-        .get_anon(&format!(
-            "/api/auth/callback?code={code}&state={state}&iss=https%3A%2F%2Fdiscord.com"
-        ))
+        .get_with_cookie(
+            &format!("/api/auth/callback?code={code}&state={state}&iss=https%3A%2F%2Fdiscord.com"),
+            &state_cookie,
+        )
         .await;
     assert_eq!(
         replay.header("location"),
@@ -186,18 +209,15 @@ async fn oauth_callback_validates_issuer_state_and_scope() {
 
     // Missing guilds scope is rejected.
     env.mock.set_oauth_scope("identify");
-    let login2 = env.get_anon("/api/auth/login").await;
-    let url2 = url::Url::parse(login2.header("location").unwrap()).unwrap();
-    let state2 = url2
-        .query_pairs()
-        .find(|(k, _)| k == "state")
-        .map(|(_, v)| v.into_owned())
-        .unwrap();
+    let (state2, state_cookie2) = env.start_oauth().await;
     let code2 = env.mock.issue_code("admin-1");
     let missing_scope = env
-        .get_anon(&format!(
-            "/api/auth/callback?code={code2}&state={state2}&iss=https%3A%2F%2Fdiscord.com"
-        ))
+        .get_with_cookie(
+            &format!(
+                "/api/auth/callback?code={code2}&state={state2}&iss=https%3A%2F%2Fdiscord.com"
+            ),
+            &state_cookie2,
+        )
         .await;
     assert_eq!(
         missing_scope.header("location"),

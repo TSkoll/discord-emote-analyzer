@@ -19,8 +19,8 @@ Authentication uses an opaque `eva_session` cookie (HttpOnly, SameSite=Lax, Secu
 
 | Method & path | Description |
 |---|---|
-| `GET /api/auth/login` | Redirects to Discord OAuth2 (`identify guilds`, Authorization Code + PKCE). |
-| `GET /api/auth/callback` | OAuth redirect target. Validates `state` and `iss`, exchanges the code, creates a session, redirects to `/` (or `/login?error=...`). |
+| `GET /api/auth/login` | Redirects to Discord OAuth2 (`identify guilds`, Authorization Code + PKCE). Sets a short-lived HttpOnly `eva_oauth_state` cookie bound to the single-use `state`. |
+| `GET /api/auth/callback` | OAuth redirect target. Validates the `state` against both the server-side row and the browser-bound state cookie, checks `iss`, exchanges the code, creates a session, clears the state cookie and redirects to `/` (or `/login?error=...`). |
 | `GET /api/auth/me` | `200` `{ user: { id, username, global_name, avatar }, is_admin, csrf_token, session_expires_at }` or `401`. |
 | `POST /api/auth/logout` | CSRF-protected. Revokes the Discord token, deletes the session, clears the cookie. |
 

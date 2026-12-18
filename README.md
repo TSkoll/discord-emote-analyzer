@@ -134,7 +134,7 @@ Deployment notes:
 ## Access control and security
 
 - **Sessions:** opaque random session tokens stored hashed in SQLite; cookies are `HttpOnly`, `SameSite=Lax`, `Secure` in HTTPS deployments. Session expiry defaults to 7 days.
-- **OAuth hardening:** Authorization Code + PKCE (S256), single-use server-side `state`, `iss` check (`https://discord.com`), required `identify` + `guilds` scopes, server-side confidential-client token exchange. Discord access/refresh tokens are encrypted at rest with AES-256-GCM and never returned to the browser.
+- **OAuth hardening:** Authorization Code + PKCE (S256), single-use server-side `state` bound to a short-lived HttpOnly browser cookie, `iss` check (`https://discord.com`), required `identify` + `guilds` scopes, server-side confidential-client token exchange. Discord access/refresh tokens are encrypted at rest with AES-256-GCM and never returned to the browser.
 - **CSRF:** all mutating endpoints require a per-session `x-csrf-token`; `Origin` is checked when present. API responses use no permissive CORS.
 - **Authorization:** enforced server-side on every route. `ADMIN_USER_IDS` is the sole source of admin status. Snapshot endpoints require either admin status or current verified guild membership; incomplete scans are not snapshots. Membership is refreshed from Discord (default every 5 minutes and on token refresh); if tokens are revoked or the user leaves, access ends.
 - **Logout:** revokes the Discord token, deletes the session, and clears the cookie.
