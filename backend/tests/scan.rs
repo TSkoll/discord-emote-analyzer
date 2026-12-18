@@ -1708,6 +1708,264 @@ async fn plain_messages_are_tracked_for_message_volume_context() {
     assert_eq!(unicode_messages, 7);
 }
 
+#[tokio::test]
+async fn sort_direction_orders_leaderboards_and_validates_input() {
+    let env = setup_fixture().await;
+    let admin = env.login_user("admin-1").await;
+    let created = env
+        .post_admin(&format!("/api/guilds/{GUILD}/scans"), json!({}), &admin)
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+    let scan_id = created.json["scan"]["id"].as_str().unwrap().to_string();
+    let detail = wait_for_status(&env, &admin, &scan_id, &["completed", "failed"]).await;
+    assert_eq!(detail["scan"]["status"], "completed", "{detail}");
+    let snap = format!("/api/snapshots/{scan_id}");
+
+    // Emoji message counts ascending and descending (default).
+    let emoji_asc = env
+        .get(
+            &format!("{snap}/emojis?sort=count&sort_dir=asc&limit=10"),
+            &admin,
+        )
+        .await;
+    assert_eq!(emoji_asc.status, StatusCode::OK, "{}", emoji_asc.body);
+    let emoji_items = emoji_asc.json["items"].as_array().unwrap();
+    let counts: Vec<i64> = emoji_items
+        .iter()
+        .map(|i| i["count"].as_i64().unwrap())
+        .collect();
+    assert_eq!(counts, vec![1, 1, 3, 6]);
+    assert_eq!(emoji_items.last().unwrap()["emoji_key"], "unicode:🔥");
+    let emoji_desc = env
+        .get(&format!("{snap}/emojis?sort=count&sort_dir=desc"), &admin)
+        .await;
+    assert_eq!(emoji_desc.json["items"][0]["emoji_key"], "unicode:🔥");
+    assert_eq!(emoji_desc.json["items"][3]["count"], 1);
+    // Share is ordered by count.
+    let emoji_share_asc = env
+        .get(
+            &format!("{snap}/emojis?sort=share&sort_dir=asc&limit=10"),
+            &admin,
+        )
+        .await;
+    assert_eq!(
+        emoji_share_asc.json["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["count"].as_i64().unwrap())
+            .collect::<Vec<_>>(),
+        vec![1, 1, 3, 6]
+    );
+    // Source sorting ranks server -> external -> Unicode.
+    let emoji_source_asc = env
+        .get(
+            &format!("{snap}/emojis?sort=source&sort_dir=asc&limit=10"),
+            &admin,
+        )
+        .await;
+    let sources: Vec<&str> = emoji_source_asc.json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["source"].as_str().unwrap())
+        .collect();
+    assert_eq!(sources, vec!["guild", "external", "unicode", "unicode"]);
+    let emoji_source_desc = env
+        .get(
+            &format!("{snap}/emojis?sort=source&sort_dir=desc&limit=10"),
+            &admin,
+        )
+        .await;
+    assert_eq!(emoji_source_desc.json["items"][0]["source"], "unicode");
+    assert_eq!(emoji_source_desc.json["items"][3]["source"], "guild");
+    // Name sorting reverses between ascending and descending.
+    let emoji_name_asc = env
+        .get(&format!("{snap}/emojis?sort=name&sort_dir=asc"), &admin)
+        .await;
+    let names_asc: Vec<String> = emoji_name_asc.json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["name"].as_str().unwrap_or("").to_lowercase())
+        .collect();
+    let mut sorted_names = names_asc.clone();
+    sorted_names.sort();
+    assert_eq!(names_asc, sorted_names);
+    let emoji_name_desc = env
+        .get(&format!("{snap}/emojis?sort=name&sort_dir=desc"), &admin)
+        .await;
+    let names_desc: Vec<String> = emoji_name_desc.json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["name"].as_str().unwrap_or("").to_lowercase())
+        .collect();
+    sorted_names.reverse();
+    assert_eq!(names_desc, sorted_names);
+
+    // Reaction leaderboard: normal/burst counts honor direction.
+    let reactions_normal_asc = env
+        .get(
+            &format!("{snap}/emojis?kind=reactions&sort=normal&sort_dir=asc"),
+            &admin,
+        )
+        .await;
+    assert_eq!(reactions_normal_asc.json["items"][0]["normal_count"], 1);
+    let reactions_normal_desc = env
+        .get(
+            &format!("{snap}/emojis?kind=reactions&sort=normal&sort_dir=desc"),
+            &admin,
+        )
+        .await;
+    assert_eq!(reactions_normal_desc.json["items"][0]["normal_count"], 3);
+    let reactions_burst_asc = env
+        .get(
+            &format!("{snap}/emojis?kind=reactions&sort=burst&sort_dir=asc"),
+            &admin,
+        )
+        .await;
+    assert_eq!(reactions_burst_asc.json["items"][0]["burst_count"], 0);
+    let reactions_burst_desc = env
+        .get(
+            &format!("{snap}/emojis?kind=reactions&sort=burst&sort_dir=desc"),
+            &admin,
+        )
+        .await;
+    assert_eq!(reactions_burst_desc.json["items"][0]["burst_count"], 1);
+
+    // Stickers: with bots included the guild sticker has 2 sends vs. 1 for the other.
+    let stickers_asc = env
+        .get(
+            &format!("{snap}/stickers?author_scope=all&sort=count&sort_dir=asc"),
+            &admin,
+        )
+        .await;
+    assert_eq!(stickers_asc.json["items"][0]["sticker_id"], STICKER_OTHER);
+    let stickers_desc = env
+        .get(
+            &format!("{snap}/stickers?author_scope=all&sort=count&sort_dir=desc"),
+            &admin,
+        )
+        .await;
+    assert_eq!(stickers_desc.json["items"][0]["sticker_id"], STICKER_GUILD);
+    let stickers_source_asc = env
+        .get(&format!("{snap}/stickers?sort=source&sort_dir=asc"), &admin)
+        .await;
+    assert_eq!(
+        stickers_source_asc.json["items"][0]["sticker_id"],
+        STICKER_GUILD
+    );
+    let stickers_source_desc = env
+        .get(
+            &format!("{snap}/stickers?sort=source&sort_dir=desc"),
+            &admin,
+        )
+        .await;
+    assert_eq!(
+        stickers_source_desc.json["items"][0]["sticker_id"],
+        STICKER_OTHER
+    );
+
+    // Members: total emotes ascending goes from fewest to most; names sort both ways.
+    let members_asc = env
+        .get(
+            &format!("{snap}/members?sort=total_actions&sort_dir=asc"),
+            &admin,
+        )
+        .await;
+    let member_ids_asc: Vec<&str> = members_asc.json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["user"]["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        member_ids_asc,
+        vec![EVE, DAN, CARA, ALICE, BOB],
+        "1, 2, 4, 5, 7 total emotes"
+    );
+    let members_name_desc = env
+        .get(&format!("{snap}/members?sort=name&sort_dir=desc"), &admin)
+        .await;
+    let member_ids_desc: Vec<&str> = members_name_desc.json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["user"]["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(member_ids_desc, vec![EVE, DAN, CARA, BOB, ALICE]);
+    let members_messages_asc = env
+        .get(
+            &format!("{snap}/members?sort=messages&sort_dir=asc"),
+            &admin,
+        )
+        .await;
+    assert_eq!(
+        members_messages_asc.json["items"][0]["user"]["id"], EVE,
+        "reaction-only member with 0 messages comes first ascending"
+    );
+
+    // Channels: total emotes ascending, names both ways, and message volume ascending.
+    let channels_asc = env
+        .get(
+            &format!("{snap}/channels?sort=total_actions&sort_dir=asc"),
+            &admin,
+        )
+        .await;
+    assert_eq!(channels_asc.status, StatusCode::OK, "{}", channels_asc.body);
+    let channel_ids_asc: Vec<&str> = channels_asc.json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["channel_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(channel_ids_asc, vec![TH1, TH2, TH3, T2, T1]);
+    let channels_name_asc = env
+        .get(&format!("{snap}/channels?sort=name&sort_dir=asc"), &admin)
+        .await;
+    let channel_ids_name_asc: Vec<&str> = channels_name_asc.json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["channel_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(channel_ids_name_asc, vec![TH1, T1, T2, TH2, TH3]);
+    let channels_name_desc = env
+        .get(&format!("{snap}/channels?sort=name&sort_dir=desc"), &admin)
+        .await;
+    let channel_ids_name_desc: Vec<&str> = channels_name_desc.json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["channel_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(channel_ids_name_desc, vec![TH3, TH2, T2, T1, TH1]);
+    let channels_messages_asc = env
+        .get(
+            &format!("{snap}/channels?sort=messages&sort_dir=asc"),
+            &admin,
+        )
+        .await;
+    let channel_ids_messages_asc: Vec<&str> = channels_messages_asc.json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["channel_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(channel_ids_messages_asc, vec![T2, TH1, TH2, TH3, T1]);
+
+    // Invalid direction values are rejected with the standard validation envelope.
+    let invalid = env
+        .get(
+            &format!("{snap}/emojis?sort=count&sort_dir=sideways"),
+            &admin,
+        )
+        .await;
+    assert_eq!(invalid.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(invalid.json["error"]["code"], "validation_error");
+}
+
 async fn messages_sent_for_source(env: &TestEnv, snap: &str, source: &str, admin: &Session) -> i64 {
     env.get(&format!("{snap}/summary?emoji_source={source}"), admin)
         .await

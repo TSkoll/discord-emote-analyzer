@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::Serialize;
@@ -7,12 +8,38 @@ use crate::error::AppError;
 use crate::scanner::ScanRecord;
 
 use super::{
-    AnalyticsFilter, ChannelMetaRow, DAY_MS, EmojiMetaRow, FactTable, StickerMetaRow, UserMetaRow,
-    load_channel_meta, load_emoji_meta, load_sticker_meta, load_user_meta, push_filters,
+    AnalyticsFilter, ChannelMetaRow, DAY_MS, EmojiMetaRow, FactTable, SortDirection,
+    StickerMetaRow, UserMetaRow, load_channel_meta, load_emoji_meta, load_sticker_meta,
+    load_user_meta, push_filters,
 };
 
 fn like_contains(value: &str, needle_lower: &str) -> bool {
     value.to_lowercase().contains(needle_lower)
+}
+
+/// Order two comparable primary values, reversing the comparison for descending sorts.
+fn cmp_dir<T: Ord>(a: T, b: T, dir: SortDirection) -> Ordering {
+    match dir {
+        SortDirection::Asc => a.cmp(&b),
+        SortDirection::Desc => b.cmp(&a),
+    }
+}
+
+fn emoji_source_rank(source: &str) -> u8 {
+    match source {
+        "guild" => 0,
+        "external" => 1,
+        "unicode" => 2,
+        _ => 3,
+    }
+}
+
+fn sticker_source_rank(source: &str) -> u8 {
+    match source {
+        "guild" => 0,
+        "other" => 1,
+        _ => 2,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -205,42 +232,50 @@ pub async fn emoji_leaderboard(
             .unwrap_or_else(|| row.display.clone())
             .to_lowercase()
     };
+    let dir = f.sort_dir;
     match f.sort.as_deref().unwrap_or("count") {
         "messages" => rows.sort_by(|a, b| {
-            b.messages
-                .cmp(&a.messages)
+            cmp_dir(a.messages, b.messages, dir)
                 .then_with(|| b.count.cmp(&a.count))
                 .then_with(|| name_key(a).cmp(&name_key(b)))
         }),
         "unique_users" => rows.sort_by(|a, b| {
-            b.unique_users
-                .cmp(&a.unique_users)
+            cmp_dir(a.unique_users, b.unique_users, dir)
                 .then_with(|| b.count.cmp(&a.count))
                 .then_with(|| name_key(a).cmp(&name_key(b)))
         }),
         "normal" if usage == "reactions" => rows.sort_by(|a, b| {
-            b.normal_count
-                .unwrap_or(0)
-                .cmp(&a.normal_count.unwrap_or(0))
-                .then_with(|| b.count.cmp(&a.count))
-                .then_with(|| name_key(a).cmp(&name_key(b)))
+            cmp_dir(
+                a.normal_count.unwrap_or(0),
+                b.normal_count.unwrap_or(0),
+                dir,
+            )
+            .then_with(|| b.count.cmp(&a.count))
+            .then_with(|| name_key(a).cmp(&name_key(b)))
         }),
         "burst" if usage == "reactions" => rows.sort_by(|a, b| {
-            b.burst_count
-                .unwrap_or(0)
-                .cmp(&a.burst_count.unwrap_or(0))
+            cmp_dir(a.burst_count.unwrap_or(0), b.burst_count.unwrap_or(0), dir)
                 .then_with(|| b.count.cmp(&a.count))
                 .then_with(|| name_key(a).cmp(&name_key(b)))
+        }),
+        "source" => rows.sort_by(|a, b| {
+            cmp_dir(
+                emoji_source_rank(&a.source),
+                emoji_source_rank(&b.source),
+                dir,
+            )
+            .then_with(|| b.count.cmp(&a.count))
+            .then_with(|| name_key(a).cmp(&name_key(b)))
         }),
         "name" => rows.sort_by(|a, b| {
-            name_key(a)
-                .cmp(&name_key(b))
-                .then_with(|| b.count.cmp(&a.count))
+            cmp_dir(name_key(a), name_key(b), dir).then_with(|| b.count.cmp(&a.count))
+        }),
+        // Share is proportional to count within a fixed scope, so both sort identically.
+        "share" | "count" => rows.sort_by(|a, b| {
+            cmp_dir(a.count, b.count, dir).then_with(|| name_key(a).cmp(&name_key(b)))
         }),
         _ => rows.sort_by(|a, b| {
-            b.count
-                .cmp(&a.count)
-                .then_with(|| name_key(a).cmp(&name_key(b)))
+            cmp_dir(a.count, b.count, dir).then_with(|| name_key(a).cmp(&name_key(b)))
         }),
     }
 
@@ -632,29 +667,37 @@ pub async fn sticker_leaderboard(
         rows.retain(|r| like_contains(&r.name, &needle) || like_contains(&r.sticker_id, &needle));
     }
 
+    let dir = f.sort_dir;
+    let name_key = |row: &StickerRow| row.name.to_lowercase();
     match f.sort.as_deref().unwrap_or("count") {
         "messages" => rows.sort_by(|a, b| {
-            b.messages
-                .cmp(&a.messages)
+            cmp_dir(a.messages, b.messages, dir)
                 .then_with(|| b.count.cmp(&a.count))
-                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+                .then_with(|| name_key(a).cmp(&name_key(b)))
         }),
         "unique_users" => rows.sort_by(|a, b| {
-            b.unique_users
-                .cmp(&a.unique_users)
+            cmp_dir(a.unique_users, b.unique_users, dir)
                 .then_with(|| b.count.cmp(&a.count))
-                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+                .then_with(|| name_key(a).cmp(&name_key(b)))
+        }),
+        "source" => rows.sort_by(|a, b| {
+            cmp_dir(
+                sticker_source_rank(&a.source),
+                sticker_source_rank(&b.source),
+                dir,
+            )
+            .then_with(|| b.count.cmp(&a.count))
+            .then_with(|| name_key(a).cmp(&name_key(b)))
         }),
         "name" => rows.sort_by(|a, b| {
-            a.name
-                .to_lowercase()
-                .cmp(&b.name.to_lowercase())
-                .then_with(|| b.count.cmp(&a.count))
+            cmp_dir(name_key(a), name_key(b), dir).then_with(|| b.count.cmp(&a.count))
+        }),
+        // Share is proportional to count within a fixed scope, so both sort identically.
+        "share" | "count" => rows.sort_by(|a, b| {
+            cmp_dir(a.count, b.count, dir).then_with(|| name_key(a).cmp(&name_key(b)))
         }),
         _ => rows.sort_by(|a, b| {
-            b.count
-                .cmp(&a.count)
-                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            cmp_dir(a.count, b.count, dir).then_with(|| name_key(a).cmp(&name_key(b)))
         }),
     }
 
@@ -980,35 +1023,35 @@ pub async fn member_leaderboard(
             .unwrap_or_else(|| r.user.username.clone())
             .to_lowercase()
     };
+    let dir = f.sort_dir;
     match f.sort.as_deref().unwrap_or("total_actions") {
         "emoji" => rows.sort_by(|a, b| {
-            b.emoji_occurrences
-                .cmp(&a.emoji_occurrences)
+            cmp_dir(a.emoji_occurrences, b.emoji_occurrences, dir)
                 .then_with(|| b.total_actions.cmp(&a.total_actions))
                 .then_with(|| display_key(a).cmp(&display_key(b)))
         }),
         "reactions" => rows.sort_by(|a, b| {
-            b.reaction_adds
-                .cmp(&a.reaction_adds)
+            cmp_dir(a.reaction_adds, b.reaction_adds, dir)
                 .then_with(|| b.total_actions.cmp(&a.total_actions))
                 .then_with(|| display_key(a).cmp(&display_key(b)))
         }),
         "stickers" => rows.sort_by(|a, b| {
-            b.sticker_sends
-                .cmp(&a.sticker_sends)
+            cmp_dir(a.sticker_sends, b.sticker_sends, dir)
                 .then_with(|| b.total_actions.cmp(&a.total_actions))
                 .then_with(|| display_key(a).cmp(&display_key(b)))
         }),
         "messages" => rows.sort_by(|a, b| {
-            b.messages_sent
-                .cmp(&a.messages_sent)
+            cmp_dir(a.messages_sent, b.messages_sent, dir)
                 .then_with(|| b.total_actions.cmp(&a.total_actions))
                 .then_with(|| display_key(a).cmp(&display_key(b)))
         }),
-        "name" => rows.sort_by_key(|a| display_key(a)),
+        "name" => rows.sort_by(|a, b| {
+            cmp_dir(display_key(a), display_key(b), dir)
+                .then_with(|| b.total_actions.cmp(&a.total_actions))
+                .then_with(|| a.user.id.cmp(&b.user.id))
+        }),
         _ => rows.sort_by(|a, b| {
-            b.total_actions
-                .cmp(&a.total_actions)
+            cmp_dir(a.total_actions, b.total_actions, dir)
                 .then_with(|| b.emoji_occurrences.cmp(&a.emoji_occurrences))
                 .then_with(|| display_key(a).cmp(&display_key(b)))
         }),
@@ -1189,38 +1232,32 @@ pub async fn channel_breakdown(
     }
 
     let name_of = |r: &ChannelRow| r.name.to_lowercase();
+    let dir = f.sort_dir;
     match f.sort.as_deref().unwrap_or("total_actions") {
         "emoji" => rows.sort_by(|a, b| {
-            b.emoji_occurrences
-                .cmp(&a.emoji_occurrences)
+            cmp_dir(a.emoji_occurrences, b.emoji_occurrences, dir)
                 .then_with(|| name_of(a).cmp(&name_of(b)))
         }),
         "reactions" => rows.sort_by(|a, b| {
-            b.reaction_adds
-                .cmp(&a.reaction_adds)
-                .then_with(|| name_of(a).cmp(&name_of(b)))
+            cmp_dir(a.reaction_adds, b.reaction_adds, dir).then_with(|| name_of(a).cmp(&name_of(b)))
         }),
         "stickers" => rows.sort_by(|a, b| {
-            b.sticker_sends
-                .cmp(&a.sticker_sends)
-                .then_with(|| name_of(a).cmp(&name_of(b)))
+            cmp_dir(a.sticker_sends, b.sticker_sends, dir).then_with(|| name_of(a).cmp(&name_of(b)))
         }),
         "unique_members" => rows.sort_by(|a, b| {
-            b.unique_members
-                .cmp(&a.unique_members)
+            cmp_dir(a.unique_members, b.unique_members, dir)
                 .then_with(|| name_of(a).cmp(&name_of(b)))
         }),
         "messages" => rows.sort_by(|a, b| {
-            b.messages_sent
-                .cmp(&a.messages_sent)
+            cmp_dir(a.messages_sent, b.messages_sent, dir)
                 .then_with(|| b.total_actions.cmp(&a.total_actions))
                 .then_with(|| name_of(a).cmp(&name_of(b)))
         }),
-        "name" => rows.sort_by_key(|a| name_of(a)),
+        "name" => rows.sort_by(|a, b| {
+            cmp_dir(name_of(a), name_of(b), dir).then_with(|| b.total_actions.cmp(&a.total_actions))
+        }),
         _ => rows.sort_by(|a, b| {
-            b.total_actions
-                .cmp(&a.total_actions)
-                .then_with(|| name_of(a).cmp(&name_of(b)))
+            cmp_dir(a.total_actions, b.total_actions, dir).then_with(|| name_of(a).cmp(&name_of(b)))
         }),
     }
 

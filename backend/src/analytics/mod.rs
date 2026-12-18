@@ -30,6 +30,8 @@ pub struct RawQuery {
     #[serde(default)]
     pub sort: Option<String>,
     #[serde(default)]
+    pub sort_dir: Option<String>,
+    #[serde(default)]
     pub limit: Option<i64>,
     #[serde(default)]
     pub offset: Option<i64>,
@@ -79,6 +81,27 @@ impl EmojiSourceFilter {
     }
 }
 
+/// Sort direction for analytics leaderboard `sort` keys. Defaults to descending so
+/// existing callers keep their "most first" ordering.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SortDirection {
+    Asc,
+    #[default]
+    Desc,
+}
+
+impl SortDirection {
+    pub fn parse(value: Option<&str>) -> Result<Self, AppError> {
+        match value.unwrap_or("desc") {
+            "desc" => Ok(Self::Desc),
+            "asc" => Ok(Self::Asc),
+            _ => Err(AppError::Unprocessable(
+                "sort_dir must be 'asc' or 'desc'.".to_string(),
+            )),
+        }
+    }
+}
+
 /// Which fact table a filter clause is being applied to. This determines the author/reactor
 /// flag columns, whether reaction-kind applies, and how the emoji source filter is expressed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,6 +124,7 @@ pub struct AnalyticsFilter {
     pub emoji_source: EmojiSourceFilter,
     pub q: Option<String>,
     pub sort: Option<String>,
+    pub sort_dir: SortDirection,
     pub limit: i64,
     pub offset: i64,
 }
@@ -227,6 +251,7 @@ pub fn parse_filter(scan_id: &str, raw: &RawQuery) -> Result<AnalyticsFilter, Ap
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(|s| s.to_ascii_lowercase());
+    let sort_dir = SortDirection::parse(raw.sort_dir.as_deref())?;
     let limit = raw.limit.unwrap_or(50).clamp(1, 200);
     let offset = raw.offset.unwrap_or(0).max(0);
 
@@ -241,6 +266,7 @@ pub fn parse_filter(scan_id: &str, raw: &RawQuery) -> Result<AnalyticsFilter, Ap
         emoji_source,
         q,
         sort,
+        sort_dir,
         limit,
         offset,
     })
