@@ -1,0 +1,33 @@
+/*
+ * EVA-UI font mapping for Vite.
+ * Fonts are loaded via <link> in index.html; upstream's Next.js `fonts.ts`
+ * normally supplies these variables. See the EVA-UI installation docs.
+ */
+:root {
+  --eva-mincho: "Shippori Mincho B1", serif;
+  --eva-telop: "Barlow Condensed", sans-serif;
+  --eva-display: "League Gothic", sans-serif;
+  --eva-serif: "Newsreader", Georgia, serif;
+  --eva-mono: "Share Tech Mono", monospace;
+  --eva-wide: "Archivo", sans-serif;
+  --eva-type: "Courier Prime", monospace;
+  --eva-geist: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --eva-geist-mono: "Geist Mono", ui-monospace, monospace;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  color-scheme: dark;
+  background-color: #060405;
+}

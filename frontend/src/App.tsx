@@ -1,0 +1,131 @@
+import type { ReactNode } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { AuthProvider, useAuth } from "@/auth/AuthContext";
+import { EvaProgress } from "@/components/evangelion/progress";
+import { EvaShell } from "@/components/evangelion/shell";
+import { ErrorPanel } from "@/components/States";
+import { ThemeSwitch } from "@/components/ThemeSwitch";
+import { ApiError } from "@/lib/api";
+import { DashboardPage } from "@/pages/dashboard/DashboardPage";
+import { GuildHomePage } from "@/pages/GuildHomePage";
+import { GuildsPage } from "@/pages/GuildsPage";
+import { LoginPage } from "@/pages/LoginPage";
+import { NotFoundPage } from "@/pages/NotFoundPage";
+import { ScanConfigPage } from "@/pages/ScanConfigPage";
+import { ScanProgressPage } from "@/pages/ScanProgressPage";
+import { ThemeProvider, useTheme } from "@/theme/ThemeContext";
+import "@/App.css";
+
+/** Don't retry client errors (4xx); retry network failures and 5xx once. */
+function shouldRetry(failureCount: number, error: unknown): boolean {
+  if (error instanceof ApiError && error.status >= 400 && error.status < 500) return false;
+  return failureCount < 1;
+}
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: shouldRetry,
+      staleTime: 15_000,
+      refetchOnWindowFocus: false,
+    },
+    mutations: {
+      retry: false,
+    },
+  },
+});
+
+function BootFrame({ children }: { children: ReactNode }) {
+  return (
+    <div className="dea-app dea-boot-app">
+      <header className="dea-header dea-login-header">
+        <div className="dea-brand">
+          <p className="dea-kicker">EMOTE ANALYSIS SYSTEM // 絵文字解析</p>
+          <p className="dea-title">DISCORD EMOTE ANALYZER</p>
+        </div>
+        <div className="dea-header-controls">
+          <ThemeSwitch />
+        </div>
+      </header>
+      <main className="dea-boot-main">{children}</main>
+      <footer className="dea-footer">
+        <span>
+          <strong className="dea-footer-mark">DISCORD EMOTE ANALYZER</strong> // SYSTEM BOOT
+        </span>
+        <span>REACT 19 · VITE · TYPESCRIPT · EVA-UI (MIT)</span>
+      </footer>
+    </div>
+  );
+}
+
+function AuthLoadingScreen() {
+  return (
+    <BootFrame>
+      <div className="dea-state" role="status" aria-live="polite">
+        <div className="dea-state-kicker">SYSTEM BOOT // 起動中</div>
+        <p className="dea-state-title">CHECKING SESSION</p>
+        <p className="dea-state-desc">
+          Verifying your Discord session with the analyzer backend…
+        </p>
+        <EvaProgress indeterminate label="AUTHENTICATING" box tone="amber" />
+      </div>
+    </BootFrame>
+  );
+}
+
+function AuthErrorScreen({ error, onRetry }: { error: Error; onRetry: () => void }) {
+  return (
+    <BootFrame>
+      <ErrorPanel title="COULD NOT VERIFY SESSION" error={error} onRetry={onRetry} />
+    </BootFrame>
+  );
+}
+
+/**
+ * Route table. The guards here are UX only — the backend enforces every
+ * permission on each request. Unauthenticated visitors see the login screen;
+ * signed-in viewers hitting admin-only pages get an access-denied view there.
+ */
+function AppRoutes() {
+  const { me, isBootstrapping, bootError, retryBootstrap } = useAuth();
+
+  if (isBootstrapping) return <AuthLoadingScreen />;
+  if (bootError) return <AuthErrorScreen error={bootError} onRetry={retryBootstrap} />;
+  if (!me) return <LoginPage />;
+
+  return (
+    <Routes>
+      <Route path="/" element={<GuildsPage />} />
+      <Route path="/login" element={<Navigate to="/" replace />} />
+      <Route path="/guilds/:guildId" element={<GuildHomePage />} />
+      <Route path="/guilds/:guildId/scan/new" element={<ScanConfigPage />} />
+      <Route path="/scans/:scanId" element={<ScanProgressPage />} />
+      <Route path="/snapshots/:snapshotId" element={<DashboardPage />} />
+      <Route path="*" element={<NotFoundPage />} />
+    </Routes>
+  );
+}
+
+function ThemedApp() {
+  const { theme } = useTheme();
+  return (
+    <EvaShell theme={theme}>
+      <AuthProvider>
+        <BrowserRouter>
+          <AppRoutes />
+        </BrowserRouter>
+      </AuthProvider>
+    </EvaShell>
+  );
+}
+
+export default function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <ThemeProvider>
+        <ThemedApp />
+      </ThemeProvider>
+    </QueryClientProvider>
+  );
+}
