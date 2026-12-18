@@ -67,19 +67,27 @@ every permission and returns 401/403/404 as appropriate.
   author scope while ignoring emoji source and reaction kind filters.
 - **Leaderboard tabs**: debounced search, EVA Select sort, EVA Pagination
   (page sizes up to 100 for lists, up to 200 for channels), share as a
-  percentage of the filtered scope before search. Members and Channels also
-  show a **Messages sent** column and a **Most messages** sort option; member
-  rows remain limited to members with at least one emote action, so
-  reaction-only members show 0 messages.
+  percentage of the filtered scope before search. Every sortable column header
+  is a button with a direction indicator (`↕` inactive, `▲`/`▼` active):
+  clicking a new column selects it with a sensible default (labels/categories
+  ascending, numeric metrics descending) and clicking the active column toggles
+  ascending/descending. Header clicks stay in sync with the sort dropdown, which
+  offers every sortable column (including Source and Share for emojis/stickers);
+  changing sort resets to the first page. Members and Channels also show a
+  **Messages sent** column and sorting option; member rows remain limited to
+  members with at least one emote action, so reaction-only members show 0
+  messages.
 - **Detail dialogs** (Message Emojis, Reactions, Stickers): EVA Dialog with
   identity header, metric grid, UTC daily `EvaLineChart`, top users and top
   channels from `/emojis/detail` and `/stickers/detail`.
 - **Inventory**: server-owned emoji and sticker tables with usage counts,
-  `UNUSED` emphasis, and a **SHOW UNUSED ONLY** switch. Counts respect the
-  active date, channel, author scope and reaction kind filters (and the snapshot
-  coverage), and intentionally ignore the emoji source filter because every row
-  is server-owned. The switch uses app-level CSS to keep its thumb inside the
-  track in all themes and states.
+  `UNUSED` emphasis, and a **SHOW UNUSED ONLY** switch. Both tables have
+  click-to-sort column headers (name, status, and usage columns) sorted locally
+  over the full returned inventory; the initial order remains unused-first.
+  Counts respect the active date, channel, author scope and reaction kind
+  filters (and the snapshot coverage), and intentionally ignore the emoji source
+  filter because every row is server-owned. The switch uses app-level CSS to
+  keep its thumb inside the track in all themes and states.
 - **Semantics surfaced in the UI**: reactions are bucketed by the reacted-to
   message's date (Discord's REST API exposes no reaction timestamps); analytics
   buckets are UTC days, weeks (Monday start) and months; shares use the filtered
@@ -143,6 +151,8 @@ frontend/
    │  ├─ api.test.ts           # unit tests for fetch/CSRF/error/query-string behaviour
    │  ├─ format.ts             # numbers/dates/UTC buckets/assets/filter conversion
    │  ├─ format.test.ts        # unit tests for formatting, dates, filters, URLs
+   │  ├─ sort.ts               # column sort state, direction toggles, value comparison
+   │  ├─ sort.test.ts          # unit tests for table sort helpers
    │  └─ hooks.ts              # useDebouncedValue
    ├─ theme/ThemeContext.tsx   # EvaTheme state persisted in localStorage["dea-theme"]
    ├─ auth/AuthContext.tsx     # /auth/me bootstrap, CSRF sync, global 401 handler, logout
@@ -157,6 +167,7 @@ frontend/
    │  ├─ StickerCell.tsx       # sticker preview (PNG/APNG/GIF or Lottie/fallback) + meta
    │  ├─ EvaSelect.tsx         # @ui-sdk/react Select with EVA classes
    │  ├─ SearchInput.tsx       # EVA-styled search input + clear button
+   │  ├─ SortableHeader.tsx    # th button with aria-sort + ↕/▲/▼ indicator
    │  ├─ Pagination.tsx        # prev/next + page-size selector
    │  ├─ States.tsx            # LoadingPanel, ErrorPanel, EmptyState, AccessDeniedView, NotFoundView
    │  └─ evangelion/           # copied EVA-UI source (kept intact; see below)
@@ -225,12 +236,14 @@ pnpm dlx shadcn@latest add https://www.ff.bio/r/eva-all.json -y
 ## Testing & verification
 
 - `pnpm typecheck` — passes.
-- `pnpm test` — 32 Vitest tests across `src/lib/format.test.ts` and
-  `src/lib/api.test.ts`: number/percent/date formatting, local date parsing and
-  validation, filter conversion (`toApiFilters`/`filtersKey`/active counts), UTC
-  bucket labels, Discord asset URLs (including snowflake default-avatar index),
-  and API fetch behaviour (credentials, query strings, CSRF headers and lazy
-  token fetch, 204, typed errors, 401 handler, network failures).
+- `pnpm test` — 36 Vitest tests across `src/lib/format.test.ts`,
+  `src/lib/api.test.ts` and `src/lib/sort.test.ts`: number/percent/date
+  formatting, local date parsing and validation, filter conversion
+  (`toApiFilters`/`filtersKey`/active counts), UTC bucket labels, Discord asset
+  URLs (including snowflake default-avatar index), column sort defaults/toggles
+  and comparisons, and API fetch behaviour (credentials, query strings including
+  `sort_dir`, CSRF headers and lazy token fetch, 204, typed errors, 401 handler,
+  network failures).
 - `pnpm build` — passes; Vite reports a >500 kB main chunk warning (single
   bundle with `@ui-sdk/*`; no route-level code splitting yet).
 - **Visual/behavioural verification** was run during development against the
@@ -249,6 +262,13 @@ pnpm dlx shadcn@latest add https://www.ff.bio/r/eva-all.json -y
   (mocked with a session cookie), and live Discord CDN images (the fallback
   path was exercised heavily; real CDN URLs are constructed per Discord's
   documented formats).
+
+  Follow-up headless Edge passes against the built app + local backend verified
+  message-volume KPIs/charts, Original-theme line-chart X labels, and
+  click-to-sort headers on Message Emojis, Reactions, Stickers, Members,
+  Channels and both Inventory tables (active `aria-sort`, direction toggles,
+  sorted row order, dropdown sync, Modern/Mono styling, 390 px table-wrap
+  scrolling without page overflow, and no page/console errors).
 
 ## Caveats
 

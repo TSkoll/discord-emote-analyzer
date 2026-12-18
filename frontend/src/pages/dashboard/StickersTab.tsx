@@ -12,6 +12,7 @@ import { Badge, SourceBadge } from "@/components/Badges";
 import { EvaSelect, type SelectOption } from "@/components/EvaSelect";
 import { Pagination } from "@/components/Pagination";
 import { SearchInput } from "@/components/SearchInput";
+import { SortableHeader } from "@/components/SortableHeader";
 import { EmptyState, ErrorPanel, LoadingPanel } from "@/components/States";
 import { StickerCell } from "@/components/StickerCell";
 import {
@@ -27,6 +28,7 @@ import {
   stickerFormatLabel,
 } from "@/lib/format";
 import { useDebouncedValue } from "@/lib/hooks";
+import { nextSort, selectSort, type ColumnSort } from "@/lib/sort";
 import {
   DetailChannels,
   DetailDailyChart,
@@ -37,10 +39,12 @@ import {
 const PAGE_SIZES = [10, 25, 50, 100];
 
 const SORT_OPTIONS: SelectOption[] = [
-  { value: "count", label: "Most sent" },
-  { value: "messages", label: "Most messages" },
-  { value: "unique_users", label: "Most unique users" },
-  { value: "name", label: "Name (A–Z)" },
+  { value: "count", label: "Sends" },
+  { value: "messages", label: "Messages" },
+  { value: "unique_users", label: "Unique users" },
+  { value: "share", label: "Share" },
+  { value: "source", label: "Source" },
+  { value: "name", label: "Name" },
 ];
 
 function StickerDetailDialog({
@@ -178,7 +182,7 @@ export function StickersTab({
   const filterKey = useMemo(() => filtersKey(filters), [filters]);
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search.trim(), 300);
-  const [sort, setSort] = useState("count");
+  const [sort, setSort] = useState<ColumnSort>({ key: "count", dir: "desc" });
   const [limit, setLimit] = useState(25);
   const [offset, setOffset] = useState(0);
   const [detailRow, setDetailRow] = useState<StickerRow | null>(null);
@@ -186,7 +190,7 @@ export function StickersTab({
 
   useEffect(() => {
     setOffset(0);
-  }, [debouncedSearch, sort, limit, filterKey]);
+  }, [debouncedSearch, sort.key, sort.dir, limit, filterKey]);
 
   useEffect(() => {
     setDetailRow(null);
@@ -197,18 +201,28 @@ export function StickersTab({
       "snapshot",
       snapshotId,
       "stickers",
-      { q: debouncedSearch, sort, limit, offset, filters: filterKey },
+      {
+        q: debouncedSearch,
+        sort: sort.key,
+        sortDir: sort.dir,
+        limit,
+        offset,
+        filters: filterKey,
+      },
     ],
     queryFn: () =>
       getStickers(snapshotId, {
         q: debouncedSearch || undefined,
-        sort,
+        sort: sort.key,
+        sortDir: sort.dir,
         limit,
         offset,
         filters,
       }),
     placeholderData: keepPreviousData,
   });
+
+  const handleSort = (key: string) => setSort((current) => nextSort(current, key));
 
   const data = query.data;
   const total = data?.total ?? 0;
@@ -237,8 +251,8 @@ export function StickersTab({
             SORT BY
           </span>
           <EvaSelect
-            value={sort}
-            onChange={setSort}
+            value={sort.key}
+            onChange={(key) => setSort(selectSort(key))}
             options={SORT_OPTIONS}
             ariaLabel="Sort stickers"
             className="dea-select-medium"
@@ -276,12 +290,48 @@ export function StickersTab({
               <thead>
                 <tr>
                   <th scope="col">#</th>
-                  <th scope="col">Sticker</th>
-                  <th scope="col">Source</th>
-                  <th scope="col">Sends</th>
-                  <th scope="col">Messages</th>
-                  <th scope="col">Unique users</th>
-                  <th scope="col">Share</th>
+                  <SortableHeader
+                    label="Sticker"
+                    sortKey="name"
+                    sort={sort.key}
+                    dir={sort.dir}
+                    onSort={handleSort}
+                  />
+                  <SortableHeader
+                    label="Source"
+                    sortKey="source"
+                    sort={sort.key}
+                    dir={sort.dir}
+                    onSort={handleSort}
+                  />
+                  <SortableHeader
+                    label="Sends"
+                    sortKey="count"
+                    sort={sort.key}
+                    dir={sort.dir}
+                    onSort={handleSort}
+                  />
+                  <SortableHeader
+                    label="Messages"
+                    sortKey="messages"
+                    sort={sort.key}
+                    dir={sort.dir}
+                    onSort={handleSort}
+                  />
+                  <SortableHeader
+                    label="Unique users"
+                    sortKey="unique_users"
+                    sort={sort.key}
+                    dir={sort.dir}
+                    onSort={handleSort}
+                  />
+                  <SortableHeader
+                    label="Share"
+                    sortKey="share"
+                    sort={sort.key}
+                    dir={sort.dir}
+                    onSort={handleSort}
+                  />
                   <th scope="col">
                     <span className="dea-sr-only">Details</span>
                   </th>

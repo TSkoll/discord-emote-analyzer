@@ -4,10 +4,12 @@ import { Badge, KindTag } from "@/components/Badges";
 import { EvaSelect, type SelectOption } from "@/components/EvaSelect";
 import { Pagination } from "@/components/Pagination";
 import { SearchInput } from "@/components/SearchInput";
+import { SortableHeader } from "@/components/SortableHeader";
 import { EmptyState, ErrorPanel, LoadingPanel } from "@/components/States";
 import { getChannels, type AnalyticsFilterParams } from "@/lib/api";
 import { channelGlyph, filtersKey, formatNumber } from "@/lib/format";
 import { useDebouncedValue } from "@/lib/hooks";
+import { nextSort, selectSort, type ColumnSort } from "@/lib/sort";
 
 const PAGE_SIZES = [25, 50, 100, 200];
 
@@ -17,8 +19,8 @@ const SORT_OPTIONS: SelectOption[] = [
   { value: "reactions", label: "Reactions" },
   { value: "stickers", label: "Stickers" },
   { value: "unique_members", label: "Unique members" },
-  { value: "messages", label: "Most messages" },
-  { value: "name", label: "Name (A–Z)" },
+  { value: "messages", label: "Messages sent" },
+  { value: "name", label: "Name" },
 ];
 
 export function ChannelsTab({
@@ -31,32 +33,42 @@ export function ChannelsTab({
   const filterKey = useMemo(() => filtersKey(filters), [filters]);
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search.trim(), 300);
-  const [sort, setSort] = useState("total_actions");
+  const [sort, setSort] = useState<ColumnSort>({ key: "total_actions", dir: "desc" });
   const [limit, setLimit] = useState(50);
   const [offset, setOffset] = useState(0);
   const noteId = useId();
 
   useEffect(() => {
     setOffset(0);
-  }, [debouncedSearch, sort, limit, filterKey]);
+  }, [debouncedSearch, sort.key, sort.dir, limit, filterKey]);
 
   const query = useQuery({
     queryKey: [
       "snapshot",
       snapshotId,
       "channels",
-      { q: debouncedSearch, sort, limit, offset, filters: filterKey },
+      {
+        q: debouncedSearch,
+        sort: sort.key,
+        sortDir: sort.dir,
+        limit,
+        offset,
+        filters: filterKey,
+      },
     ],
     queryFn: () =>
       getChannels(snapshotId, {
         q: debouncedSearch || undefined,
-        sort,
+        sort: sort.key,
+        sortDir: sort.dir,
         limit,
         offset,
         filters,
       }),
     placeholderData: keepPreviousData,
   });
+
+  const handleSort = (key: string) => setSort((current) => nextSort(current, key));
 
   const data = query.data;
   const total = data?.total ?? 0;
@@ -87,8 +99,8 @@ export function ChannelsTab({
             SORT BY
           </span>
           <EvaSelect
-            value={sort}
-            onChange={setSort}
+            value={sort.key}
+            onChange={(key) => setSort(selectSort(key))}
             options={SORT_OPTIONS}
             ariaLabel="Sort channels"
             className="dea-select-medium"
@@ -126,13 +138,55 @@ export function ChannelsTab({
               <thead>
                 <tr>
                   <th scope="col">#</th>
-                  <th scope="col">Channel</th>
-                  <th scope="col">Total emotes</th>
-                  <th scope="col">Messages sent</th>
-                  <th scope="col">Emoji occurrences</th>
-                  <th scope="col">Reactions</th>
-                  <th scope="col">Stickers</th>
-                  <th scope="col">Unique members</th>
+                  <SortableHeader
+                    label="Channel"
+                    sortKey="name"
+                    sort={sort.key}
+                    dir={sort.dir}
+                    onSort={handleSort}
+                  />
+                  <SortableHeader
+                    label="Total emotes"
+                    sortKey="total_actions"
+                    sort={sort.key}
+                    dir={sort.dir}
+                    onSort={handleSort}
+                  />
+                  <SortableHeader
+                    label="Messages sent"
+                    sortKey="messages"
+                    sort={sort.key}
+                    dir={sort.dir}
+                    onSort={handleSort}
+                  />
+                  <SortableHeader
+                    label="Emoji occurrences"
+                    sortKey="emoji"
+                    sort={sort.key}
+                    dir={sort.dir}
+                    onSort={handleSort}
+                  />
+                  <SortableHeader
+                    label="Reactions"
+                    sortKey="reactions"
+                    sort={sort.key}
+                    dir={sort.dir}
+                    onSort={handleSort}
+                  />
+                  <SortableHeader
+                    label="Stickers"
+                    sortKey="stickers"
+                    sort={sort.key}
+                    dir={sort.dir}
+                    onSort={handleSort}
+                  />
+                  <SortableHeader
+                    label="Unique members"
+                    sortKey="unique_members"
+                    sort={sort.key}
+                    dir={sort.dir}
+                    onSort={handleSort}
+                  />
                 </tr>
               </thead>
               <tbody>

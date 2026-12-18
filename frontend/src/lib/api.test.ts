@@ -207,6 +207,7 @@ describe("apiFetch", () => {
       kind: "reactions",
       q: "party",
       sort: "burst",
+      sortDir: "asc",
       limit: 25,
       offset: 50,
       filters: { channels: ["10"], reaction_kind: "normal" },
@@ -223,6 +224,7 @@ describe("apiFetch", () => {
     expect(parsed.searchParams.get("kind")).toBe("reactions");
     expect(parsed.searchParams.get("q")).toBe("party");
     expect(parsed.searchParams.get("sort")).toBe("burst");
+    expect(parsed.searchParams.get("sort_dir")).toBe("asc");
     expect(parsed.searchParams.get("limit")).toBe("25");
     expect(parsed.searchParams.get("offset")).toBe("50");
     expect(parsed.searchParams.get("channels")).toBe("10");

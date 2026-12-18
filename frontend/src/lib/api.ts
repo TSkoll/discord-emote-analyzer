@@ -660,9 +660,12 @@ export function appendFilterParams(
   return search;
 }
 
+export type SortDirection = "asc" | "desc";
+
 interface ListParams {
   q?: string;
   sort?: string;
+  sortDir?: SortDirection;
   limit?: number;
   offset?: number;
   filters?: AnalyticsFilterParams;
@@ -774,6 +777,7 @@ export function getEmojis(
         kind: params.kind,
         q: params.q,
         sort: params.sort,
+        sort_dir: params.sortDir,
         limit: params.limit,
         offset: params.offset,
       },
@@ -794,7 +798,13 @@ export function getEmojiDetail(
 export function getStickers(snapshotId: string, params: ListParams): Promise<StickerListResponse> {
   return apiFetch<StickerListResponse>(`/snapshots/${seg(snapshotId)}/stickers`, {
     query: analyticsQuery(
-      { q: params.q, sort: params.sort, limit: params.limit, offset: params.offset },
+      {
+        q: params.q,
+        sort: params.sort,
+        sort_dir: params.sortDir,
+        limit: params.limit,
+        offset: params.offset,
+      },
       params.filters,
     ),
   });
@@ -812,7 +822,13 @@ export function getStickerDetail(
 export function getMembers(snapshotId: string, params: ListParams): Promise<MemberListResponse> {
   return apiFetch<MemberListResponse>(`/snapshots/${seg(snapshotId)}/members`, {
     query: analyticsQuery(
-      { q: params.q, sort: params.sort, limit: params.limit, offset: params.offset },
+      {
+        q: params.q,
+        sort: params.sort,
+        sort_dir: params.sortDir,
+        limit: params.limit,
+        offset: params.offset,
+      },
       params.filters,
     ),
   });
@@ -821,7 +837,13 @@ export function getMembers(snapshotId: string, params: ListParams): Promise<Memb
 export function getChannels(snapshotId: string, params: ListParams): Promise<ChannelListResponse> {
   return apiFetch<ChannelListResponse>(`/snapshots/${seg(snapshotId)}/channels`, {
     query: analyticsQuery(
-      { q: params.q, sort: params.sort, limit: params.limit, offset: params.offset },
+      {
+        q: params.q,
+        sort: params.sort,
+        sort_dir: params.sortDir,
+        limit: params.limit,
+        offset: params.offset,
+      },
       params.filters,
     ),
   });

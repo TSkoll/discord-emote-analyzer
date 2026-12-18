@@ -1065,6 +1065,44 @@ span.dea-guild-icon {
   vertical-align: top;
 }
 
+.dea-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dea-sort-btn:hover,
+.dea-sort-btn[data-active="true"] {
+  color: var(--dea-ink);
+}
+
+.dea-sort-btn:focus-visible {
+  outline: 2px solid var(--dea-accent);
+  outline-offset: 3px;
+}
+
+.dea-sort-indicator {
+  font-size: 9px;
+  line-height: 1;
+  color: var(--dea-muted);
+  opacity: 0.55;
+}
+
+.dea-sort-btn[data-active="true"] .dea-sort-indicator {
+  color: var(--dea-accent);
+  opacity: 1;
+}
+
 .dea-table tbody tr:hover td {
   background: var(--dea-card-2);
 }

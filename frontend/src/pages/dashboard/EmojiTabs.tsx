@@ -13,6 +13,7 @@ import { EmojiCell } from "@/components/EmojiCell";
 import { EvaSelect, type SelectOption } from "@/components/EvaSelect";
 import { Pagination } from "@/components/Pagination";
 import { SearchInput } from "@/components/SearchInput";
+import { SortableHeader } from "@/components/SortableHeader";
 import {
   EmptyState,
   ErrorPanel,
@@ -31,6 +32,7 @@ import {
   formatPercent,
 } from "@/lib/format";
 import { useDebouncedValue } from "@/lib/hooks";
+import { nextSort, selectSort, type ColumnSort } from "@/lib/sort";
 import {
   DetailChannels,
   DetailDailyChart,
@@ -42,7 +44,7 @@ const PAGE_SIZES = [10, 25, 50, 100];
 
 function sortOptions(kind: EmojiUsageKind): SelectOption[] {
   const base: SelectOption[] = [
-    { value: "count", label: kind === "reactions" ? "Most reaction adds" : "Most used" },
+    { value: "count", label: kind === "reactions" ? "Reaction adds" : "Count" },
   ];
   if (kind === "reactions") {
     base.push(
@@ -51,9 +53,11 @@ function sortOptions(kind: EmojiUsageKind): SelectOption[] {
     );
   }
   base.push(
-    { value: "messages", label: "Most messages" },
-    { value: "unique_users", label: "Most unique users" },
-    { value: "name", label: "Name (A–Z)" },
+    { value: "messages", label: "Messages" },
+    { value: "unique_users", label: "Unique users" },
+    { value: "share", label: "Share" },
+    { value: "source", label: "Source" },
+    { value: "name", label: "Name" },
   );
   return base;
 }
@@ -245,7 +249,7 @@ export function EmojiLeaderboardTab({
   const filterKey = useMemo(() => makeFiltersKey(filters), [filters]);
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search.trim(), 300);
-  const [sort, setSort] = useState("count");
+  const [sort, setSort] = useState<ColumnSort>({ key: "count", dir: "desc" });
   const [limit, setLimit] = useState(25);
   const [offset, setOffset] = useState(0);
   const [detailRow, setDetailRow] = useState<EmojiRow | null>(null);
@@ -254,7 +258,7 @@ export function EmojiLeaderboardTab({
   // Jump back to the first page and close any detail dialog when the query changes.
   useEffect(() => {
     setOffset(0);
-  }, [debouncedSearch, sort, limit, filterKey]);
+  }, [debouncedSearch, sort.key, sort.dir, limit, filterKey]);
 
   useEffect(() => {
     setDetailRow(null);
@@ -266,19 +270,29 @@ export function EmojiLeaderboardTab({
       snapshotId,
       "emojis",
       kind,
-      { q: debouncedSearch, sort, limit, offset, filters: filterKey },
+      {
+        q: debouncedSearch,
+        sort: sort.key,
+        sortDir: sort.dir,
+        limit,
+        offset,
+        filters: filterKey,
+      },
     ],
     queryFn: () =>
       getEmojis(snapshotId, {
         kind,
         q: debouncedSearch || undefined,
-        sort,
+        sort: sort.key,
+        sortDir: sort.dir,
         limit,
         offset,
         filters,
       }),
     placeholderData: keepPreviousData,
   });
+
+  const handleSort = (key: string) => setSort((current) => nextSort(current, key));
 
   const data = query.data;
   const isReactions = kind === "reactions";
@@ -316,8 +330,8 @@ export function EmojiLeaderboardTab({
             SORT BY
           </span>
           <EvaSelect
-            value={sort}
-            onChange={setSort}
+            value={sort.key}
+            onChange={(key) => setSort(selectSort(key))}
             options={sortOptions(kind)}
             ariaLabel="Sort emojis"
             className="dea-select-medium"
@@ -356,18 +370,66 @@ export function EmojiLeaderboardTab({
               <thead>
                 <tr>
                   <th scope="col">#</th>
-                  <th scope="col">Emoji</th>
-                  <th scope="col">Source</th>
-                  <th scope="col">{isReactions ? "Adds" : "Count"}</th>
+                  <SortableHeader
+                    label="Emoji"
+                    sortKey="name"
+                    sort={sort.key}
+                    dir={sort.dir}
+                    onSort={handleSort}
+                  />
+                  <SortableHeader
+                    label="Source"
+                    sortKey="source"
+                    sort={sort.key}
+                    dir={sort.dir}
+                    onSort={handleSort}
+                  />
+                  <SortableHeader
+                    label={isReactions ? "Adds" : "Count"}
+                    sortKey="count"
+                    sort={sort.key}
+                    dir={sort.dir}
+                    onSort={handleSort}
+                  />
                   {isReactions ? (
                     <>
-                      <th scope="col">Normal</th>
-                      <th scope="col">Super</th>
+                      <SortableHeader
+                        label="Normal"
+                        sortKey="normal"
+                        sort={sort.key}
+                        dir={sort.dir}
+                        onSort={handleSort}
+                      />
+                      <SortableHeader
+                        label="Super"
+                        sortKey="burst"
+                        sort={sort.key}
+                        dir={sort.dir}
+                        onSort={handleSort}
+                      />
                     </>
                   ) : null}
-                  <th scope="col">Messages</th>
-                  <th scope="col">Unique users</th>
-                  <th scope="col">Share</th>
+                  <SortableHeader
+                    label="Messages"
+                    sortKey="messages"
+                    sort={sort.key}
+                    dir={sort.dir}
+                    onSort={handleSort}
+                  />
+                  <SortableHeader
+                    label="Unique users"
+                    sortKey="unique_users"
+                    sort={sort.key}
+                    dir={sort.dir}
+                    onSort={handleSort}
+                  />
+                  <SortableHeader
+                    label="Share"
+                    sortKey="share"
+                    sort={sort.key}
+                    dir={sort.dir}
+                    onSort={handleSort}
+                  />
                   <th scope="col">
                     <span className="dea-sr-only">Details</span>
                   </th>

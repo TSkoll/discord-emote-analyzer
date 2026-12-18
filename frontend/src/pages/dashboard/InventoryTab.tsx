@@ -3,17 +3,84 @@ import { useQuery } from "@tanstack/react-query";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Badge } from "@/components/Badges";
 import { EmojiCell } from "@/components/EmojiCell";
+import { SortableHeader } from "@/components/SortableHeader";
 import { EmptyState, ErrorPanel, LoadingPanel } from "@/components/States";
 import { StickerCell } from "@/components/StickerCell";
 import {
   getInventory,
   type AnalyticsFilterParams,
   type InventoryEmojiRow,
+  type InventoryStickerRow,
 } from "@/lib/api";
 import { filtersKey, formatNumber } from "@/lib/format";
+import {
+  compareSortValues,
+  nextSort,
+  type ColumnSort,
+} from "@/lib/sort";
 
 function inventoryEmojiKind(row: InventoryEmojiRow): "custom" | "unicode" {
   return row.custom_emoji_id || row.emoji_key.startsWith("custom:") ? "custom" : "unicode";
+}
+
+function inventoryEmojiLabel(row: InventoryEmojiRow): string {
+  return row.name?.trim() || row.display;
+}
+
+function sortInventoryEmojis(
+  rows: InventoryEmojiRow[],
+  sort: ColumnSort,
+): InventoryEmojiRow[] {
+  return [...rows].sort((a, b) => {
+    let primary: number;
+    switch (sort.key) {
+      case "name":
+        primary = compareSortValues(inventoryEmojiLabel(a), inventoryEmojiLabel(b), sort.dir);
+        break;
+      case "status":
+        primary = compareSortValues(Number(a.used), Number(b.used), sort.dir);
+        break;
+      case "message_uses":
+        primary = compareSortValues(a.message_occurrences, b.message_occurrences, sort.dir);
+        break;
+      case "reactions":
+        primary = compareSortValues(a.reaction_adds, b.reaction_adds, sort.dir);
+        break;
+      default:
+        primary = compareSortValues(a.total_uses, b.total_uses, sort.dir);
+        break;
+    }
+    if (primary !== 0) return primary;
+    return (
+      compareSortValues(inventoryEmojiLabel(a), inventoryEmojiLabel(b), "asc") ||
+      compareSortValues(a.emoji_key, b.emoji_key, "asc")
+    );
+  });
+}
+
+function sortInventoryStickers(
+  rows: InventoryStickerRow[],
+  sort: ColumnSort,
+): InventoryStickerRow[] {
+  return [...rows].sort((a, b) => {
+    let primary: number;
+    switch (sort.key) {
+      case "name":
+        primary = compareSortValues(a.name, b.name, sort.dir);
+        break;
+      case "status":
+        primary = compareSortValues(Number(a.used), Number(b.used), sort.dir);
+        break;
+      default:
+        primary = compareSortValues(a.sends, b.sends, sort.dir);
+        break;
+    }
+    if (primary !== 0) return primary;
+    return (
+      compareSortValues(a.name, b.name, "asc") ||
+      compareSortValues(a.sticker_id, b.sticker_id, "asc")
+    );
+  });
 }
 
 export function InventoryTab({
@@ -25,6 +92,9 @@ export function InventoryTab({
 }) {
   const filterKey = useMemo(() => filtersKey(filters), [filters]);
   const [showUnusedOnly, setShowUnusedOnly] = useState(false);
+  // Keep the inventory's historical "unused first" default; header clicks can re-sort.
+  const [emojiSort, setEmojiSort] = useState<ColumnSort>({ key: "total", dir: "asc" });
+  const [stickerSort, setStickerSort] = useState<ColumnSort>({ key: "sends", dir: "asc" });
 
   const query = useQuery({
     queryKey: ["snapshot", snapshotId, "inventory", filterKey],
@@ -38,6 +108,14 @@ export function InventoryTab({
   const unusedStickers = stickers.filter((row) => !row.used).length;
   const visibleEmojis = showUnusedOnly ? emojis.filter((row) => !row.used) : emojis;
   const visibleStickers = showUnusedOnly ? stickers.filter((row) => !row.used) : stickers;
+  const sortedEmojis = useMemo(
+    () => sortInventoryEmojis(visibleEmojis, emojiSort),
+    [visibleEmojis, emojiSort],
+  );
+  const sortedStickers = useMemo(
+    () => sortInventoryStickers(visibleStickers, stickerSort),
+    [visibleStickers, stickerSort],
+  );
   const hasInventory = emojis.length > 0 || stickers.length > 0;
   const hasUnused = unusedEmojis > 0 || unusedStickers > 0;
 
@@ -120,15 +198,45 @@ export function InventoryTab({
                   <table className="eu-table dea-table dea-table-wide">
                     <thead>
                       <tr>
-                        <th scope="col">Emoji</th>
-                        <th scope="col">Status</th>
-                        <th scope="col">Message uses</th>
-                        <th scope="col">Reaction adds</th>
-                        <th scope="col">Total uses</th>
+                        <SortableHeader
+                          label="Emoji"
+                          sortKey="name"
+                          sort={emojiSort.key}
+                          dir={emojiSort.dir}
+                          onSort={(key) => setEmojiSort((current) => nextSort(current, key))}
+                        />
+                        <SortableHeader
+                          label="Status"
+                          sortKey="status"
+                          sort={emojiSort.key}
+                          dir={emojiSort.dir}
+                          onSort={(key) => setEmojiSort((current) => nextSort(current, key))}
+                        />
+                        <SortableHeader
+                          label="Message uses"
+                          sortKey="message_uses"
+                          sort={emojiSort.key}
+                          dir={emojiSort.dir}
+                          onSort={(key) => setEmojiSort((current) => nextSort(current, key))}
+                        />
+                        <SortableHeader
+                          label="Reaction adds"
+                          sortKey="reactions"
+                          sort={emojiSort.key}
+                          dir={emojiSort.dir}
+                          onSort={(key) => setEmojiSort((current) => nextSort(current, key))}
+                        />
+                        <SortableHeader
+                          label="Total uses"
+                          sortKey="total"
+                          sort={emojiSort.key}
+                          dir={emojiSort.dir}
+                          onSort={(key) => setEmojiSort((current) => nextSort(current, key))}
+                        />
                       </tr>
                     </thead>
                     <tbody>
-                      {visibleEmojis.map((row) => (
+                      {sortedEmojis.map((row) => (
                         <tr key={row.emoji_key} className={row.used ? undefined : "dea-row-unused"}>
                           <td>
                             <EmojiCell
@@ -191,13 +299,31 @@ export function InventoryTab({
                   <table className="eu-table dea-table dea-table-wide">
                     <thead>
                       <tr>
-                        <th scope="col">Sticker</th>
-                        <th scope="col">Status</th>
-                        <th scope="col">Sends</th>
+                        <SortableHeader
+                          label="Sticker"
+                          sortKey="name"
+                          sort={stickerSort.key}
+                          dir={stickerSort.dir}
+                          onSort={(key) => setStickerSort((current) => nextSort(current, key))}
+                        />
+                        <SortableHeader
+                          label="Status"
+                          sortKey="status"
+                          sort={stickerSort.key}
+                          dir={stickerSort.dir}
+                          onSort={(key) => setStickerSort((current) => nextSort(current, key))}
+                        />
+                        <SortableHeader
+                          label="Sends"
+                          sortKey="sends"
+                          sort={stickerSort.key}
+                          dir={stickerSort.dir}
+                          onSort={(key) => setStickerSort((current) => nextSort(current, key))}
+                        />
                       </tr>
                     </thead>
                     <tbody>
-                      {visibleStickers.map((row) => (
+                      {sortedStickers.map((row) => (
                         <tr key={row.sticker_id} className={row.used ? undefined : "dea-row-unused"}>
                           <td>
                             <StickerCell
