@@ -1,0 +1,18 @@
+services:
+  emote-analyzer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: discord-emote-analyzer:latest
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      BIND_ADDR: 0.0.0.0:3000
+    ports:
+      - "3000:3000"
+    volumes:
+      - analyzer-data:/app/data
+
+volumes:
+  analyzer-data:

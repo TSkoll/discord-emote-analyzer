@@ -83,6 +83,39 @@ Open `http://localhost:5173`. The Vite dev server proxies `/api` (including the 
 
 Sign in with Discord using an allowlisted user ID to create and run scans. Other members of scanned servers can sign in and view completed snapshots read-only.
 
+## Running with Docker
+
+A multi-stage [`Dockerfile`](Dockerfile) builds the React frontend and Rust backend and produces a small runtime image that serves the SPA and `/api` on port `3000`.
+
+```powershell
+# 1. Use Docker-appropriate values in .env, at minimum:
+#    APP_BASE_URL=http://localhost:3000
+#    DISCORD_REDIRECT_URI=http://localhost:3000/api/auth/callback
+#    (register that exact redirect URI in the Discord Developer Portal)
+#    plus DISCORD_CLIENT_ID/SECRET, TOKEN_ENCRYPTION_KEY, ADMIN_USER_IDS, DISCORD_BOT_TOKEN.
+
+# 2. Build and run with a persistent data volume
+docker build -t discord-emote-analyzer .
+docker run -d --name emote-analyzer --env-file .env -p 3000:3000 `
+  -v emote-analyzer-data:/app/data discord-emote-analyzer
+```
+
+Or use the included [`docker-compose.yml`](docker-compose.yml):
+
+```powershell
+docker compose up -d --build
+docker compose logs -f
+```
+
+Open `http://localhost:3000`. For a public deployment, set `APP_BASE_URL` to your HTTPS origin (for example `https://emotes.example.com`) and register `https://emotes.example.com/api/auth/callback`; the app derives the redirect URI and `COOKIE_SECURE` from `APP_BASE_URL`, and CSRF `Origin` checks require the browser's origin to match it.
+
+Notes:
+
+- The image runs as non-root user `app` (UID/GID `10001`). A named volume mounted at `/app/data` is initialized with the correct ownership automatically. If you bind-mount a host directory instead, make it writable by UID `10001` (for example `chown -R 10001:10001 ./data` on Linux).
+- `/app/data` holds the SQLite database (`analyzer.sqlite3`); mount it to keep snapshots and sessions across container replacements.
+- The image exposes port `3000`, has a `HEALTHCHECK` against `/api/health`, and does not bake in `.env` or secrets. Pass configuration at runtime with `--env-file .env` or Compose.
+- `APP_BASE_URL` must be the browser-facing origin, not `http://0.0.0.0:3000` and not the Vite dev origin `http://localhost:5173`.
+
 ## Production build
 
 ```powershell
