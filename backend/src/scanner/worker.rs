@@ -569,6 +569,26 @@ async fn persist_message(
     )
     .await?;
 
+    // Record the message itself (not just emote facts) so dashboards can chart total
+    // message volume alongside emote activity. Plain messages with no emoji, stickers,
+    // or reactions still produce one row here.
+    sqlx::query(
+        r#"
+        INSERT OR IGNORE INTO scan_messages
+            (scan_id, message_id, channel_id, author_id, author_is_bot, author_is_webhook, message_ts)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        "#,
+    )
+    .bind(&scan.id)
+    .bind(&facts.message_id)
+    .bind(channel_id)
+    .bind(&facts.author.id)
+    .bind(facts.author_is_bot)
+    .bind(facts.author_is_webhook)
+    .bind(facts.message_ts)
+    .execute(&mut *tx)
+    .await?;
+
     let mut inserted_emoji_occurrences: i64 = 0;
     for emoji in &facts.emojis {
         insert_discovered_emoji_tx(

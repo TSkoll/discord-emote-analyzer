@@ -1,4 +1,4 @@
-﻿use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::Serialize;
 use sqlx::{QueryBuilder, Sqlite, SqlitePool};
@@ -829,6 +829,9 @@ pub struct MemberRow {
     pub super_reactions: i64,
     pub sticker_sends: i64,
     pub total_actions: i64,
+    /// Messages this member authored in the active date/channel scope (independent of the
+    /// emoji source and reaction kind filters).
+    pub messages_sent: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -867,6 +870,7 @@ fn blank_member_row(meta: Option<&UserMetaRow>, user_id: &str) -> MemberRow {
         super_reactions: 0,
         sticker_sends: 0,
         total_actions: 0,
+        messages_sent: 0,
     }
 }
 
@@ -929,6 +933,27 @@ pub async fn member_leaderboard(
         row.super_reactions += burst;
     }
 
+    // Total messages authored by each active member. Only members already present from
+    // emote/reaction/sticker activity are annotated; this is context, not an extra member list.
+    let message_filter = f.for_messages();
+    let mut message_qb = QueryBuilder::<Sqlite>::new(
+        "SELECT msg.author_id, COUNT(*) FROM scan_messages msg WHERE msg.scan_id = ",
+    );
+    message_qb.push_bind(&f.scan_id);
+    push_filters(
+        &mut message_qb,
+        &message_filter,
+        "msg",
+        FactTable::MessageEmoji,
+    );
+    message_qb.push(" GROUP BY msg.author_id");
+    let message_rows: Vec<(String, i64)> = message_qb.build_query_as().fetch_all(pool).await?;
+    for (uid, count) in message_rows {
+        if let Some(row) = map.get_mut(&uid) {
+            row.messages_sent = count;
+        }
+    }
+
     let mut rows: Vec<MemberRow> = map.into_values().collect();
     for row in &mut rows {
         row.total_actions = row.emoji_occurrences + row.reaction_adds + row.sticker_sends;
@@ -974,6 +999,12 @@ pub async fn member_leaderboard(
                 .then_with(|| b.total_actions.cmp(&a.total_actions))
                 .then_with(|| display_key(a).cmp(&display_key(b)))
         }),
+        "messages" => rows.sort_by(|a, b| {
+            b.messages_sent
+                .cmp(&a.messages_sent)
+                .then_with(|| b.total_actions.cmp(&a.total_actions))
+                .then_with(|| display_key(a).cmp(&display_key(b)))
+        }),
         "name" => rows.sort_by_key(|a| display_key(a)),
         _ => rows.sort_by(|a, b| {
             b.total_actions
@@ -1014,6 +1045,9 @@ pub struct ChannelRow {
     pub sticker_sends: i64,
     pub total_actions: i64,
     pub unique_members: i64,
+    /// Messages sent in this channel in the active date/author scope (independent of the
+    /// emoji source and reaction kind filters).
+    pub messages_sent: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1070,6 +1104,26 @@ pub async fn channel_breakdown(
         .into_iter()
         .collect();
 
+    // Total messages sent per channel (all included messages, not only messages with emote facts).
+    let message_filter = f.for_messages();
+    let mut message_qb = QueryBuilder::<Sqlite>::new(
+        "SELECT msg.channel_id, COUNT(*) FROM scan_messages msg WHERE msg.scan_id = ",
+    );
+    message_qb.push_bind(&f.scan_id);
+    push_filters(
+        &mut message_qb,
+        &message_filter,
+        "msg",
+        FactTable::MessageEmoji,
+    );
+    message_qb.push(" GROUP BY msg.channel_id");
+    let message_map: HashMap<String, i64> = message_qb
+        .build_query_as::<(String, i64)>()
+        .fetch_all(pool)
+        .await?
+        .into_iter()
+        .collect();
+
     // Distinct users per channel across all usage types.
     let mut users_qb = QueryBuilder::<Sqlite>::new("SELECT channel_id, uid FROM (");
     users_qb
@@ -1111,6 +1165,7 @@ pub async fn channel_breakdown(
                 .get(&c.channel_id)
                 .map(|set| set.len() as i64)
                 .unwrap_or(0);
+            let messages_sent = message_map.get(&c.channel_id).copied().unwrap_or(0);
             ChannelRow {
                 channel_id: c.channel_id,
                 name: c.name,
@@ -1123,6 +1178,7 @@ pub async fn channel_breakdown(
                 sticker_sends,
                 total_actions: emoji_occurrences + reaction_adds + sticker_sends,
                 unique_members,
+                messages_sent,
             }
         })
         .collect();
@@ -1152,6 +1208,12 @@ pub async fn channel_breakdown(
         "unique_members" => rows.sort_by(|a, b| {
             b.unique_members
                 .cmp(&a.unique_members)
+                .then_with(|| name_of(a).cmp(&name_of(b)))
+        }),
+        "messages" => rows.sort_by(|a, b| {
+            b.messages_sent
+                .cmp(&a.messages_sent)
+                .then_with(|| b.total_actions.cmp(&a.total_actions))
                 .then_with(|| name_of(a).cmp(&name_of(b)))
         }),
         "name" => rows.sort_by_key(|a| name_of(a)),

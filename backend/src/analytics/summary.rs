@@ -1,4 +1,4 @@
-﻿use std::collections::BTreeMap;
+use std::collections::BTreeMap;
 
 use chrono::{DateTime, Datelike, NaiveDate, TimeZone, Utc};
 use serde::Serialize;
@@ -75,6 +75,9 @@ pub struct AvailableFilters {
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct SummaryTotals {
     pub total_actions: i64,
+    /// Included messages in the active date/channel/author scope. Emoji source and reaction
+    /// kind filters do not reduce this count because they filter emote/reaction facts.
+    pub messages_sent: i64,
     pub message_emoji_occurrences: i64,
     pub message_emoji_custom_occurrences: i64,
     pub message_emoji_unicode_occurrences: i64,
@@ -192,6 +195,15 @@ async fn fetch_sticker_agg(
     qb.build_query_as::<StickerAgg>().fetch_one(pool).await
 }
 
+async fn fetch_message_count(pool: &SqlitePool, f: &AnalyticsFilter) -> Result<i64, sqlx::Error> {
+    let message_filter = f.for_messages();
+    let mut qb =
+        QueryBuilder::<Sqlite>::new("SELECT COUNT(*) FROM scan_messages msg WHERE msg.scan_id = ");
+    qb.push_bind(&f.scan_id);
+    push_filters(&mut qb, &message_filter, "msg", FactTable::MessageEmoji);
+    qb.build_query_scalar::<i64>().fetch_one(pool).await
+}
+
 async fn fetch_unique_members(pool: &SqlitePool, f: &AnalyticsFilter) -> Result<i64, sqlx::Error> {
     let mut qb = QueryBuilder::<Sqlite>::new("SELECT COUNT(*) FROM (");
     qb.push("SELECT m.author_id AS uid FROM message_emoji_usage m WHERE m.scan_id = ")
@@ -236,10 +248,12 @@ pub async fn snapshot_summary(
     let emoji_agg = fetch_emoji_agg(pool, f).await?;
     let reaction_agg = fetch_reaction_agg(pool, f).await?;
     let sticker_agg = fetch_sticker_agg(pool, f).await?;
+    let messages_sent = fetch_message_count(pool, f).await?;
     let unique_members = fetch_unique_members(pool, f).await?;
 
     let totals = SummaryTotals {
         total_actions: emoji_agg.total + reaction_agg.total + sticker_agg.total,
+        messages_sent,
         message_emoji_occurrences: emoji_agg.total,
         message_emoji_custom_occurrences: emoji_agg.custom_total,
         message_emoji_unicode_occurrences: emoji_agg.unicode_total,
@@ -283,6 +297,9 @@ pub async fn snapshot_summary(
 #[derive(Debug, Clone, Serialize)]
 pub struct TimeseriesPoint {
     pub bucket_start: i64,
+    /// Total included messages in the bucket (date/channel/author filters only; emoji source
+    /// and reaction kind do not reduce this count).
+    pub messages: i64,
     pub message_emoji: i64,
     pub reaction: i64,
     pub sticker: i64,
@@ -330,6 +347,16 @@ async fn daily_series(
             push_filters(&mut qb, f, "r", FactTable::Reaction);
             qb.push(" GROUP BY bucket ORDER BY bucket");
         }
+        SeriesKind::Message => {
+            let message_filter = f.for_messages();
+            qb.push(format!(
+                "SELECT {} AS bucket, COUNT(*) FROM scan_messages msg WHERE msg.scan_id = ",
+                DAY_BUCKET_SQL.replace("{alias}", "msg")
+            ));
+            qb.push_bind(&f.scan_id);
+            push_filters(&mut qb, &message_filter, "msg", FactTable::MessageEmoji);
+            qb.push(" GROUP BY bucket ORDER BY bucket");
+        }
     }
     qb.build_query_as::<(i64, i64)>().fetch_all(pool).await
 }
@@ -338,6 +365,7 @@ enum SeriesKind {
     MessageEmoji,
     Reaction,
     Sticker,
+    Message,
 }
 
 fn week_start(day_ms: i64) -> i64 {
@@ -395,9 +423,10 @@ pub async fn snapshot_timeseries(
     let emoji = daily_series(pool, f, SeriesKind::MessageEmoji).await?;
     let reaction = daily_series(pool, f, SeriesKind::Reaction).await?;
     let sticker = daily_series(pool, f, SeriesKind::Sticker).await?;
+    let messages = daily_series(pool, f, SeriesKind::Message).await?;
 
-    // day -> (emoji, reaction, sticker)
-    let mut daily: BTreeMap<i64, (i64, i64, i64)> = BTreeMap::new();
+    // day -> (emoji, reaction, sticker, messages)
+    let mut daily: BTreeMap<i64, (i64, i64, i64, i64)> = BTreeMap::new();
     for (bucket, value) in emoji {
         daily
             .entry(bucket.div_euclid(DAY_MS) * DAY_MS)
@@ -416,6 +445,12 @@ pub async fn snapshot_timeseries(
             .or_default()
             .2 += value;
     }
+    for (bucket, value) in messages {
+        daily
+            .entry(bucket.div_euclid(DAY_MS) * DAY_MS)
+            .or_default()
+            .3 += value;
+    }
     if daily.is_empty() {
         return Ok(TimeseriesResponse {
             granularity,
@@ -423,13 +458,14 @@ pub async fn snapshot_timeseries(
         });
     }
 
-    let mut grouped: BTreeMap<i64, (i64, i64, i64)> = BTreeMap::new();
-    for (day, (e, r, s)) in daily {
+    let mut grouped: BTreeMap<i64, (i64, i64, i64, i64)> = BTreeMap::new();
+    for (day, (e, r, s, m)) in daily {
         let target = bucket_for(day, granularity);
         let entry = grouped.entry(target).or_default();
         entry.0 += e;
         entry.1 += r;
         entry.2 += s;
+        entry.3 += m;
     }
 
     let first = *grouped.keys().next().unwrap_or(&0);
@@ -438,9 +474,10 @@ pub async fn snapshot_timeseries(
     let mut current = first;
     let mut guard = 0usize;
     while current <= last && guard < 20_000 {
-        let (e, r, s) = grouped.get(&current).copied().unwrap_or((0, 0, 0));
+        let (e, r, s, m) = grouped.get(&current).copied().unwrap_or((0, 0, 0, 0));
         points.push(TimeseriesPoint {
             bucket_start: current,
+            messages: m,
             message_emoji: e,
             reaction: r,
             sticker: s,

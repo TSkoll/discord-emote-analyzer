@@ -297,6 +297,7 @@ async fn admin_scan_end_to_end_with_full_analytics() {
     let summary = env.get(&format!("{snap}/summary"), &admin).await;
     assert_eq!(summary.status, StatusCode::OK, "{}", summary.body);
     let totals = &summary.json["totals"];
+    assert_eq!(totals["messages_sent"], 6);
     assert_eq!(totals["total_actions"], 18);
     assert_eq!(totals["message_emoji_occurrences"], 11);
     assert_eq!(totals["message_emoji_custom_occurrences"], 4);
@@ -333,6 +334,10 @@ async fn admin_scan_end_to_end_with_full_analytics() {
     assert_eq!(all.json["totals"]["sticker_sends"], 3);
     assert_eq!(all.json["totals"]["reaction_adds"], 5);
     assert_eq!(all.json["totals"]["unique_members"], 6);
+    assert_eq!(
+        all.json["totals"]["messages_sent"], 7,
+        "bot message adds to message volume"
+    );
     assert_eq!(all.json["totals"]["total_actions"], 20);
 
     // Super reaction filter only.
@@ -343,6 +348,7 @@ async fn admin_scan_end_to_end_with_full_analytics() {
     assert_eq!(super_only.json["totals"]["reaction_burst_adds"], 1);
     assert_eq!(super_only.json["totals"]["reaction_normal_adds"], 0);
     assert_eq!(super_only.json["totals"]["reaction_users"], 1);
+    assert_eq!(super_only.json["totals"]["messages_sent"], 6);
     assert_eq!(super_only.json["totals"]["total_actions"], 14);
 
     // ---- Emoji leaderboard (message content) ----
@@ -498,17 +504,26 @@ async fn admin_scan_end_to_end_with_full_analytics() {
     assert_eq!(bob["super_reactions"], 0);
     assert_eq!(bob["sticker_sends"], 2);
     assert_eq!(bob["total_actions"], 7);
+    assert_eq!(bob["messages_sent"], 1);
     let alice = &mitems[1];
     assert_eq!(alice["emoji_occurrences"], 5);
     assert_eq!(alice["emoji_messages"], 2);
     assert_eq!(alice["total_actions"], 5);
+    assert_eq!(alice["messages_sent"], 2);
+    let cara = &mitems[2];
+    assert_eq!(cara["messages_sent"], 2);
     let dan = &mitems[3];
     assert_eq!(dan["reaction_adds"], 1);
     assert_eq!(dan["super_reactions"], 1);
     assert_eq!(dan["emoji_occurrences"], 1);
+    assert_eq!(dan["messages_sent"], 1);
     let eve = &mitems[4];
     assert_eq!(eve["emoji_occurrences"], 0);
     assert_eq!(eve["reaction_adds"], 1);
+    assert_eq!(
+        eve["messages_sent"], 0,
+        "reaction-only members sent no messages"
+    );
 
     let members_by_emoji = env.get(&format!("{snap}/members?sort=emoji"), &admin).await;
     let order: Vec<&str> = members_by_emoji.json["items"]
@@ -536,16 +551,19 @@ async fn admin_scan_end_to_end_with_full_analytics() {
     assert_eq!(t1["sticker_sends"], 2);
     assert_eq!(t1["total_actions"], 13);
     assert_eq!(t1["unique_members"], 4);
+    assert_eq!(t1["messages_sent"], 2);
     let t2 = citems.iter().find(|c| c["channel_id"] == T2).unwrap();
     assert_eq!(t2["emoji_occurrences"], 1);
     assert_eq!(t2["reaction_adds"], 1);
     assert_eq!(t2["sticker_sends"], 0);
     assert_eq!(t2["total_actions"], 2);
     assert_eq!(t2["unique_members"], 2);
+    assert_eq!(t2["messages_sent"], 1);
     let th1 = citems.iter().find(|c| c["channel_id"] == TH1).unwrap();
     assert_eq!(th1["is_thread"], true);
     assert_eq!(th1["parent_name"], "memes");
     assert_eq!(th1["total_actions"], 1);
+    assert_eq!(th1["messages_sent"], 1);
 
     // ---- Inventory (unused server emoji and stickers) ----
     let inventory = env.get(&format!("{snap}/inventory"), &admin).await;
@@ -594,7 +612,11 @@ async fn admin_scan_end_to_end_with_full_analytics() {
         .sum();
     let sum_reactions: i64 = points.iter().map(|p| p["reaction"].as_i64().unwrap()).sum();
     let sum_stickers: i64 = points.iter().map(|p| p["sticker"].as_i64().unwrap()).sum();
-    assert_eq!((sum_emoji, sum_reactions, sum_stickers), (10, 5, 2));
+    let sum_messages: i64 = points.iter().map(|p| p["messages"].as_i64().unwrap()).sum();
+    assert_eq!(
+        (sum_emoji, sum_reactions, sum_stickers, sum_messages),
+        (10, 5, 2, 5)
+    );
     let jan10_start = chrono::DateTime::parse_from_rfc3339("2026-01-10T00:00:00Z")
         .unwrap()
         .timestamp_millis();
@@ -602,6 +624,7 @@ async fn admin_scan_end_to_end_with_full_analytics() {
         .iter()
         .find(|p| p["bucket_start"] == jan10_start)
         .unwrap();
+    assert_eq!(jan10["messages"], 1);
     assert_eq!(jan10["message_emoji"], 4);
     assert_eq!(jan10["reaction"], 4);
     assert_eq!(jan10["sticker"], 0);
@@ -609,9 +632,20 @@ async fn admin_scan_end_to_end_with_full_analytics() {
         .iter()
         .find(|p| p["bucket_start"] == jan10_start + 86_400_000)
         .unwrap();
+    assert_eq!(jan11["messages"], 1);
     assert_eq!(jan11["message_emoji"], 3);
     assert_eq!(jan11["reaction"], 0);
     assert_eq!(jan11["sticker"], 2);
+    // Jan 12 has only the bot's message, which is excluded from the default human scope.
+    let jan12 = points
+        .iter()
+        .find(|p| p["bucket_start"] == jan10_start + 2 * 86_400_000)
+        .unwrap();
+    assert_eq!(jan12["messages"], 0);
+    assert_eq!(
+        jan12["reaction"], 1,
+        "human reactions to the bot message still count"
+    );
     let ts_week = env
         .get(
             &format!("{snap}/timeseries?granularity=week&from={from_ms}&to={to_ms}"),
@@ -623,8 +657,10 @@ async fn admin_scan_end_to_end_with_full_analytics() {
     assert_eq!(wpoints[0]["message_emoji"], 8);
     assert_eq!(wpoints[0]["reaction"], 4);
     assert_eq!(wpoints[0]["sticker"], 2);
+    assert_eq!(wpoints[0]["messages"], 3);
     assert_eq!(wpoints[1]["message_emoji"], 2);
     assert_eq!(wpoints[1]["reaction"], 1);
+    assert_eq!(wpoints[1]["messages"], 2);
     let ts_month = env
         .get(
             &format!("{snap}/timeseries?granularity=month&from={from_ms}&to={to_ms}"),
@@ -634,6 +670,7 @@ async fn admin_scan_end_to_end_with_full_analytics() {
     let mpoints = ts_month.json["points"].as_array().unwrap();
     assert_eq!(mpoints.len(), 1);
     assert_eq!(mpoints[0]["message_emoji"], 10);
+    assert_eq!(mpoints[0]["messages"], 5);
 
     // ---- Filters: date range Jan 12-13 and single channel T1 ----
     let jan12_ms = chrono::DateTime::parse_from_rfc3339("2026-01-12T00:00:00Z")
@@ -653,6 +690,7 @@ async fn admin_scan_end_to_end_with_full_analytics() {
     assert_eq!(ranged.json["totals"]["sticker_sends"], 0);
     assert_eq!(ranged.json["totals"]["total_actions"], 2);
     assert_eq!(ranged.json["totals"]["unique_members"], 2);
+    assert_eq!(ranged.json["totals"]["messages_sent"], 1);
 
     let t1_only = env
         .get(&format!("{snap}/emojis?channels={T1}"), &admin)
@@ -670,6 +708,7 @@ async fn admin_scan_end_to_end_with_full_analytics() {
         .await;
     assert_eq!(t1_channels.json["total"], 1);
     assert_eq!(t1_channels.json["items"][0]["channel_id"], T1);
+    assert_eq!(t1_channels.json["items"][0]["messages_sent"], 2);
 
     // ---- Emoji details ----
     let pepe_detail = env
@@ -817,9 +856,11 @@ async fn scan_honors_scope_and_dates_and_recovers_from_rate_limit() {
     assert_eq!(summary.json["totals"]["sticker_sends"], 2);
     assert_eq!(summary.json["totals"]["unique_stickers"], 2);
     assert_eq!(summary.json["totals"]["unique_members"], 1);
+    assert_eq!(summary.json["totals"]["messages_sent"], 1);
     assert_eq!(summary.json["totals"]["total_actions"], 5);
     let channels = env.get(&format!("{snap}/channels"), &admin).await;
     assert_eq!(channels.json["total"], 1);
+    assert_eq!(channels.json["items"][0]["messages_sent"], 1);
 }
 
 #[tokio::test]
@@ -1192,6 +1233,10 @@ async fn emoji_source_filter_applies_across_snapshot_analytics() {
     assert_eq!(t["sticker_users"], 1);
     assert_eq!(t["unique_stickers"], 1);
     assert_eq!(t["unique_members"], 3);
+    assert_eq!(
+        t["messages_sent"], 6,
+        "message volume ignores the emoji source filter"
+    );
     assert_eq!(t["total_actions"], 5);
 
     let external = env
@@ -1205,6 +1250,7 @@ async fn emoji_source_filter_applies_across_snapshot_analytics() {
     assert_eq!(t["sticker_sends"], 1);
     assert_eq!(t["unique_stickers"], 1);
     assert_eq!(t["unique_members"], 2);
+    assert_eq!(t["messages_sent"], 6);
     assert_eq!(t["total_actions"], 2);
 
     let unicode = env
@@ -1227,9 +1273,10 @@ async fn emoji_source_filter_applies_across_snapshot_analytics() {
     assert_eq!(t["messages_with_stickers"], 0);
     assert_eq!(t["unique_stickers"], 0);
     assert_eq!(t["unique_members"], 5);
+    assert_eq!(t["messages_sent"], 6);
     assert_eq!(t["total_actions"], 11);
 
-    // Source + reaction kind combine with AND semantics.
+    // Source + reaction kind combine with AND semantics; message volume still ignores both.
     let unicode_super = env
         .get(
             &format!("{snap}/summary?emoji_source=unicode&reaction_kind=super"),
@@ -1240,6 +1287,7 @@ async fn emoji_source_filter_applies_across_snapshot_analytics() {
     assert_eq!(t["message_emoji_occurrences"], 7);
     assert_eq!(t["reaction_adds"], 1);
     assert_eq!(t["reaction_burst_adds"], 1);
+    assert_eq!(t["messages_sent"], 6);
     assert_eq!(t["total_actions"], 8);
 
     // ---- Leaderboards ----
@@ -1344,19 +1392,46 @@ async fn emoji_source_filter_applies_across_snapshot_analytics() {
     assert_eq!(members[0]["emoji_occurrences"], 3);
     assert_eq!(members[0]["reaction_adds"], 0);
     assert_eq!(members[0]["total_actions"], 3);
+    assert_eq!(
+        members[0]["messages_sent"], 2,
+        "Alice: MSG_ALICE + archived thread"
+    );
     assert_eq!(members[1]["emoji_occurrences"], 2);
     assert_eq!(members[1]["reaction_adds"], 1);
     assert_eq!(members[1]["normal_reactions"], 1);
     assert_eq!(members[1]["super_reactions"], 0);
     assert_eq!(members[1]["sticker_sends"], 0);
+    assert_eq!(members[1]["messages_sent"], 1);
+    assert_eq!(
+        members[2]["messages_sent"], 2,
+        "Cara: old T2 message + thread reply"
+    );
     assert_eq!(members[3]["reaction_adds"], 1);
     assert_eq!(members[3]["super_reactions"], 1);
+    assert_eq!(members[3]["messages_sent"], 1);
+    assert_eq!(members[4]["messages_sent"], 0);
     let server_members = env
         .get(&format!("{snap}/members?emoji_source=server"), &admin)
         .await;
     assert_eq!(server_members.json["total"], 3);
     assert_eq!(server_members.json["items"][0]["user"]["id"], BOB);
     assert_eq!(server_members.json["items"][0]["sticker_sends"], 1);
+    assert_eq!(server_members.json["items"][0]["messages_sent"], 1);
+
+    // Sorting members by message volume uses the message count (source-independent).
+    let members_by_messages = env
+        .get(
+            &format!("{snap}/members?emoji_source=server&sort=messages"),
+            &admin,
+        )
+        .await;
+    let message_order: Vec<&str> = members_by_messages.json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["user"]["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(message_order, vec![ALICE, BOB, DAN]);
 
     // ---- Channels ----
     let unicode_channels = env
@@ -1376,15 +1451,35 @@ async fn emoji_source_filter_applies_across_snapshot_analytics() {
     assert_eq!(t1["sticker_sends"], 0);
     assert_eq!(t1["total_actions"], 7);
     assert_eq!(t1["unique_members"], 4);
+    assert_eq!(t1["messages_sent"], 2);
     let t2 = find_channel(T2);
     assert_eq!(t2["emoji_occurrences"], 1);
     assert_eq!(t2["reaction_adds"], 1);
     assert_eq!(t2["sticker_sends"], 0);
     assert_eq!(t2["total_actions"], 2);
     assert_eq!(t2["unique_members"], 2);
+    assert_eq!(t2["messages_sent"], 1);
+    let th1 = find_channel(TH1);
+    assert_eq!(th1["messages_sent"], 1);
     let th2 = find_channel(TH2);
     assert_eq!(th2["total_actions"], 0);
     assert_eq!(th2["unique_members"], 0);
+    assert_eq!(
+        th2["messages_sent"], 1,
+        "thread still has message volume context"
+    );
+    let th3 = find_channel(TH3);
+    assert_eq!(th3["messages_sent"], 1);
+
+    // Sorting channels by message volume uses message counts (source-independent).
+    let channels_by_messages = env
+        .get(
+            &format!("{snap}/channels?emoji_source=unicode&sort=messages&limit=2"),
+            &admin,
+        )
+        .await;
+    assert_eq!(channels_by_messages.json["items"][0]["channel_id"], T1);
+    assert_eq!(channels_by_messages.json["items"][0]["messages_sent"], 2);
 
     // ---- Time series ----
     let ts = env
@@ -1398,7 +1493,22 @@ async fn emoji_source_filter_applies_across_snapshot_analytics() {
         .sum();
     let sum_reactions: i64 = points.iter().map(|p| p["reaction"].as_i64().unwrap()).sum();
     let sum_stickers: i64 = points.iter().map(|p| p["sticker"].as_i64().unwrap()).sum();
-    assert_eq!((sum_emoji, sum_reactions, sum_stickers), (7, 4, 0));
+    let sum_messages: i64 = points.iter().map(|p| p["messages"].as_i64().unwrap()).sum();
+    assert_eq!(
+        (sum_emoji, sum_reactions, sum_stickers, sum_messages),
+        (7, 4, 0, 6)
+    );
+    // The unicode source filter does not reduce message volume.
+    let ts_server = env
+        .get(&format!("{snap}/timeseries?emoji_source=server"), &admin)
+        .await;
+    let server_messages: i64 = ts_server.json["points"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["messages"].as_i64().unwrap())
+        .sum();
+    assert_eq!(server_messages, 6);
 
     // ---- Detail endpoints respect the source filter ----
     let fire_detail = env
@@ -1472,6 +1582,138 @@ async fn emoji_source_filter_applies_across_snapshot_analytics() {
         .await;
     assert_eq!(invalid.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(invalid.json["error"]["code"], "validation_error");
+}
+
+#[tokio::test]
+async fn plain_messages_are_tracked_for_message_volume_context() {
+    let env = setup_fixture().await;
+    let admin = env.login_user("admin-1").await;
+
+    // A message with no emoji, stickers, or reactions must still be tracked for message volume,
+    // without changing any emote facts or emote totals.
+    let plain_id = "900000000000000008";
+    let plain_ts = "2026-01-15T12:00:00+00:00";
+    env.mock.add_message(
+        T1,
+        message(
+            plain_id,
+            human_user(ALICE, "Alice"),
+            "just chatting, no emoji here",
+            plain_ts,
+            vec![],
+            None,
+        ),
+    );
+
+    let created = env
+        .post_admin(&format!("/api/guilds/{GUILD}/scans"), json!({}), &admin)
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+    let scan_id = created.json["scan"]["id"].as_str().unwrap().to_string();
+    let detail = wait_for_status(&env, &admin, &scan_id, &["completed", "failed"]).await;
+    assert_eq!(detail["scan"]["status"], "completed", "{detail}");
+    assert_eq!(detail["scan"]["progress"]["messages_scanned"], 8);
+    assert_eq!(detail["scan"]["progress"]["messages_included"], 8);
+    assert_eq!(detail["scan"]["progress"]["emoji_occurrences"], 12);
+    assert_eq!(detail["scan"]["progress"]["reaction_adds"], 5);
+    assert_eq!(detail["scan"]["progress"]["stickers_sent"], 3);
+
+    let snap = format!("/api/snapshots/{scan_id}");
+    let summary = env.get(&format!("{snap}/summary"), &admin).await;
+    assert_eq!(summary.status, StatusCode::OK, "{}", summary.body);
+    let totals = &summary.json["totals"];
+    assert_eq!(
+        totals["messages_sent"], 7,
+        "6 previous human messages + 1 plain message"
+    );
+    assert_eq!(
+        totals["total_actions"], 18,
+        "plain message adds no emote actions"
+    );
+    assert_eq!(totals["message_emoji_occurrences"], 11);
+    assert_eq!(totals["reaction_adds"], 5);
+    assert_eq!(totals["sticker_sends"], 2);
+    assert_eq!(
+        messages_sent_for_source(&env, &snap, "server", &admin).await,
+        7
+    );
+    assert_eq!(
+        messages_sent_for_source(&env, &snap, "unicode", &admin).await,
+        7
+    );
+
+    let all_scope = env
+        .get(&format!("{snap}/summary?author_scope=all"), &admin)
+        .await;
+    assert_eq!(all_scope.json["totals"]["messages_sent"], 8);
+
+    // Channel and member tables show the plain message's volume even though it has no emote facts.
+    let channels = env.get(&format!("{snap}/channels"), &admin).await;
+    let t1 = channels.json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["channel_id"] == T1)
+        .unwrap();
+    assert_eq!(t1["messages_sent"], 3);
+    assert_eq!(t1["total_actions"], 13);
+    let channels_by_messages = env
+        .get(&format!("{snap}/channels?sort=messages&limit=1"), &admin)
+        .await;
+    assert_eq!(channels_by_messages.json["items"][0]["channel_id"], T1);
+    assert_eq!(channels_by_messages.json["items"][0]["messages_sent"], 3);
+
+    let members = env.get(&format!("{snap}/members"), &admin).await;
+    let alice = members.json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["user"]["id"] == ALICE)
+        .unwrap();
+    assert_eq!(alice["messages_sent"], 3);
+    assert_eq!(alice["total_actions"], 5);
+
+    // Time series includes a bucket for the plain message (messages = 1, emote fields = 0)
+    // and keeps the bucket for days that have no activity at all.
+    let ts = env
+        .get(&format!("{snap}/timeseries?granularity=day"), &admin)
+        .await;
+    let points = ts.json["points"].as_array().unwrap();
+    let sum_messages: i64 = points.iter().map(|p| p["messages"].as_i64().unwrap()).sum();
+    assert_eq!(sum_messages, 7);
+    let jan15 = chrono::DateTime::parse_from_rfc3339("2026-01-15T00:00:00Z")
+        .unwrap()
+        .timestamp_millis();
+    let jan15_point = points
+        .iter()
+        .find(|p| p["bucket_start"] == jan15)
+        .expect("Jan 15 bucket present because of the plain message");
+    assert_eq!(jan15_point["messages"], 1);
+    assert_eq!(jan15_point["message_emoji"], 0);
+    assert_eq!(jan15_point["reaction"], 0);
+    assert_eq!(jan15_point["sticker"], 0);
+    // Source filtering does not change message volume.
+    let ts_unicode = env
+        .get(
+            &format!("{snap}/timeseries?granularity=day&emoji_source=unicode"),
+            &admin,
+        )
+        .await;
+    let unicode_messages: i64 = ts_unicode.json["points"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["messages"].as_i64().unwrap())
+        .sum();
+    assert_eq!(unicode_messages, 7);
+}
+
+async fn messages_sent_for_source(env: &TestEnv, snap: &str, source: &str, admin: &Session) -> i64 {
+    env.get(&format!("{snap}/summary?emoji_source={source}"), admin)
+        .await
+        .json["totals"]["messages_sent"]
+        .as_i64()
+        .unwrap()
 }
 
 #[tokio::test]

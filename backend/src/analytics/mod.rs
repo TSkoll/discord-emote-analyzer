@@ -114,6 +114,15 @@ impl AnalyticsFilter {
         clone
     }
 
+    /// Copy of the filter for message-volume queries (`scan_messages`): date range, channel
+    /// selection and author scope apply, while emoji source and reaction kind do not (they
+    /// restrict emote/reaction facts, not whether a message was sent).
+    pub fn for_messages(&self) -> Self {
+        let mut clone = self.without_emoji_source();
+        clone.reaction_type = None;
+        clone
+    }
+
     pub fn like_pattern(&self) -> Option<String> {
         self.q.as_deref().map(like_pattern)
     }

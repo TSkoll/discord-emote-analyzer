@@ -89,7 +89,7 @@ Snapshots are **completed** scans. Admins and current guild members can read the
 
 - `GET /api/snapshots` → `{ snapshots: SnapshotListItem[] }`
 - `GET /api/snapshots/{id}/summary` → snapshot metadata, coverage, available filters, totals
-- `GET /api/snapshots/{id}/timeseries` → `{ granularity, points: [{ bucket_start, message_emoji, reaction, sticker }] }`
+- `GET /api/snapshots/{id}/timeseries` → `{ granularity, points: [{ bucket_start, messages, message_emoji, reaction, sticker }] }`
 - `GET /api/snapshots/{id}/emojis` → message or reaction emoji leaderboard
 - `GET /api/snapshots/{id}/emojis/detail` → detail for one emoji
 - `GET /api/snapshots/{id}/stickers` and `/stickers/detail`
@@ -111,8 +111,7 @@ Snapshots are **completed** scans. Admins and current guild members can read the
 
 ### Notes on semantics
 
-### Notes on semantics
-
+- **Message volume:** `totals.messages_sent` (summary), `messages` (timeseries points) and `messages_sent` (member and channel rows) count every included message — including plain messages with no emoji, stickers, or reactions. Message counts respect `from`, `to`, `channels` and `author_scope`, but ignore `emoji_source` and `reaction_kind` because those restrict emote/reaction facts rather than whether a message was sent. Member rows are still limited to members with at least one emote action in scope; use `sort=messages` on `/members` or `/channels` to order by message volume. Snapshots captured before the `scan_messages` migration have no message-activity rows and report zero message volume.
 - **Sources:** `server` = custom emoji/stickers owned by the scanned server; `external` = custom emoji from other servers plus non-inventory/standard stickers; `unicode` = Unicode emoji only. Share denominators and `scope_count` respect the source filter, except inventory which always describes server-owned assets.
 - **Message emojis** count occurrences in message `content` only. Embeds, components, polls, and forwarded-message snapshots are excluded.
 - **Reactions** are attributed to every reactor (normal and super reactions are fetched separately). `reaction_adds` counts reactor entries; a member appearing in both normal and super lists for one message/emoji is stored separately by reaction type.
@@ -122,4 +121,4 @@ Snapshots are **completed** scans. Admins and current guild members can read the
 - **Share denominators**: leaderboard `scope_count` is the total metric count for the active filters before search (`q`); `total` is the number of rows after search and before pagination.
 - **Snapshot boundary**: `cutoff_at` is fixed at scan start. Messages newer than `cutoff_at` (or `date_to`, whichever is earlier) are skipped. Edited messages reflect their content at scan time; deleted messages/reactions are absent.
 - **Channels**: only channels the bot can view are returned by Discord; channels without Read Message History (or Connect for voice/stage text) are skipped and reported in channel rows and warnings. Active threads and archived public threads are included when `include_threads` is enabled. Archived private threads are not scanned.
-- No raw message text is stored. Facts retain message IDs, channel/author IDs, timestamps, emoji/sticker keys, counts and reaction reactor IDs plus display metadata.
+- No raw message text is stored. Facts retain message IDs, channel/author IDs, timestamps, emoji/sticker keys, counts and reaction reactor IDs plus display metadata, and one lightweight row per included message in `scan_messages` for message-volume context.
