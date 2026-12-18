@@ -1,0 +1,1011 @@
+mod common;
+
+use std::time::Duration;
+
+use axum::http::StatusCode;
+use serde_json::{json, Value};
+
+use common::*;
+use emote_analyzer::discord::models::*;
+
+const GUILD: &str = "100000000000000100";
+const CATEGORY: &str = "200000000000000100";
+const T1: &str = "300000000000000101"; // #general
+const T2: &str = "300000000000000102"; // #media
+const FORUM: &str = "300000000000000103"; // #memes
+const TH1: &str = "400000000000000101"; // active thread under forum
+const TH2: &str = "400000000000000102"; // active thread under T1
+const TH3: &str = "400000000000000103"; // archived public thread under T1
+
+const EMOJI_PEPE: &str = "500000000000000101";
+const EMOJI_UNUSED: &str = "500000000000000102";
+const EMOJI_EXT: &str = "777777777777777777";
+const STICKER_GUILD: &str = "600000000000000101";
+const STICKER_UNUSED: &str = "600000000000000102";
+const STICKER_OTHER: &str = "620000000000000109";
+
+const ALICE: &str = "800000000000000101";
+const BOB: &str = "800000000000000102";
+const CARA: &str = "800000000000000103";
+const DAN: &str = "800000000000000104";
+const EVE: &str = "800000000000000105";
+const HELPER_BOT: &str = "800000000000000106";
+
+const MSG_OLD: &str = "900000000000000001";
+const MSG_ARCHIVED: &str = "900000000000000002";
+const MSG_ALICE: &str = "900000000000000003";
+const MSG_BOB: &str = "900000000000000004";
+const MSG_BOT: &str = "900000000000000005";
+const MSG_THREAD_FORUM: &str = "900000000000000006";
+const MSG_THREAD_GENERAL: &str = "900000000000000007";
+
+const JAN_09: &str = "2026-01-09T12:00:00+00:00";
+const JAN_10: &str = "2026-01-10T12:00:00+00:00";
+const JAN_11: &str = "2026-01-11T12:00:00+00:00";
+const JAN_12: &str = "2026-01-12T12:00:00+00:00";
+const JAN_13: &str = "2026-01-13T12:00:00+00:00";
+const JAN_14: &str = "2026-01-14T12:00:00+00:00";
+const DEC_01: &str = "2025-12-01T12:00:00+00:00";
+
+async fn setup_fixture() -> TestEnv {
+    let env = spawn_env(TestEnvOptions {
+        admins: vec!["admin-1".to_string()],
+        ..Default::default()
+    })
+    .await;
+    let mock = &env.mock;
+    mock.add_guild(&DiscordGuild {
+        id: GUILD.to_string(),
+        name: "Fixture Server".to_string(),
+        icon: Some("iconhash".to_string()),
+    });
+    mock.add_channel(GUILD, &category_channel(CATEGORY, "Text Channels", 0));
+    mock.add_channel(
+        GUILD,
+        &guild_channel(T1, CHANNEL_GUILD_TEXT, "general", Some(CATEGORY), 0),
+    );
+    mock.add_channel(
+        GUILD,
+        &guild_channel(T2, CHANNEL_GUILD_TEXT, "media", Some(CATEGORY), 1),
+    );
+    mock.add_channel(
+        GUILD,
+        &guild_channel(FORUM, CHANNEL_GUILD_FORUM, "memes", Some(CATEGORY), 2),
+    );
+
+    let mut active_forum = thread_channel(TH1, CHANNEL_PUBLIC_THREAD, "Cool post", FORUM, JAN_13);
+    active_forum.thread_metadata = Some(ThreadMetadata {
+        archived: Some(false),
+        archive_timestamp: Some(JAN_13.to_string()),
+    });
+    mock.add_active_thread(GUILD, &active_forum);
+    let mut active_general = thread_channel(TH2, CHANNEL_PUBLIC_THREAD, "Off-topic", T1, JAN_14);
+    active_general.thread_metadata = Some(ThreadMetadata {
+        archived: Some(false),
+        archive_timestamp: Some(JAN_14.to_string()),
+    });
+    mock.add_active_thread(GUILD, &active_general);
+    mock.add_archived_thread(
+        T1,
+        &thread_channel(TH3, CHANNEL_PUBLIC_THREAD, "Old thread", T1, JAN_09),
+    );
+
+    mock.set_emojis(
+        GUILD,
+        vec![
+            guild_emoji(EMOJI_PEPE, "pepe", false, true),
+            guild_emoji(EMOJI_UNUSED, "unused", true, true),
+        ],
+    );
+    mock.set_stickers(
+        GUILD,
+        vec![
+            guild_sticker(STICKER_GUILD, "guild-wave", 1),
+            guild_sticker(STICKER_UNUSED, "guild-unused", 2),
+        ],
+    );
+
+    // T1: Alice's message with custom/Unicode emoji, external emoji, and reactions.
+    mock.add_message(
+        T1,
+        message(
+            MSG_ALICE,
+            human_user(ALICE, "Alice"),
+            &format!("hey <:pepe:{EMOJI_PEPE}> 🔥 <:ext:{EMOJI_EXT}> 🔥"),
+            JAN_10,
+            vec![],
+            Some(vec![
+                reaction(unicode_emoji("🔥"), 3, 2, 1),
+                reaction(custom_emoji("pepe", EMOJI_PEPE), 1, 1, 0),
+            ]),
+        ),
+    );
+    mock.set_reaction_users(
+        T1,
+        MSG_ALICE,
+        "🔥",
+        0,
+        vec![human_user(BOB, "Bob"), human_user(CARA, "Cara")],
+    );
+    mock.set_reaction_users(T1, MSG_ALICE, "🔥", 1, vec![human_user(DAN, "Dan")]);
+    mock.set_reaction_users(
+        T1,
+        MSG_ALICE,
+        &format!("pepe:{EMOJI_PEPE}"),
+        0,
+        vec![human_user(BOB, "Bob")],
+    );
+
+    // T1: Bob's message with repeated emoji and two stickers (guild + non-guild).
+    mock.add_message(
+        T1,
+        message(
+            MSG_BOB,
+            human_user(BOB, "Bob"),
+            &format!("🔥🔥 <:pepe:{EMOJI_PEPE}>"),
+            JAN_11,
+            vec![
+                sticker_item(STICKER_GUILD, "guild-wave", 1),
+                sticker_item(STICKER_OTHER, "standard-party", 2),
+            ],
+            None,
+        ),
+    );
+
+    // T2: an old message (for date filtering) and a bot message that a human reacted to.
+    mock.add_message(
+        T2,
+        message(
+            MSG_OLD,
+            human_user(CARA, "Cara"),
+            "old 🔥",
+            DEC_01,
+            vec![],
+            None,
+        ),
+    );
+    mock.add_message(
+        T2,
+        message(
+            MSG_BOT,
+            bot_user(HELPER_BOT, "Helper"),
+            "🔥",
+            JAN_12,
+            vec![sticker_item(STICKER_GUILD, "guild-wave", 1)],
+            Some(vec![reaction(unicode_emoji("🔥"), 1, 1, 0)]),
+        ),
+    );
+    mock.set_reaction_users(T2, MSG_BOT, "🔥", 0, vec![human_user(EVE, "Eve")]);
+
+    // Threads
+    mock.add_message(
+        TH1,
+        message(
+            MSG_THREAD_FORUM,
+            human_user(CARA, "Cara"),
+            "thread 🔥",
+            JAN_13,
+            vec![],
+            None,
+        ),
+    );
+    mock.add_message(
+        TH2,
+        message(
+            MSG_THREAD_GENERAL,
+            human_user(DAN, "Dan"),
+            &format!("offtopic <:pepe:{EMOJI_PEPE}>"),
+            JAN_14,
+            vec![],
+            None,
+        ),
+    );
+    mock.add_message(
+        TH3,
+        message(
+            MSG_ARCHIVED,
+            human_user(ALICE, "Alice"),
+            "archived 🎉",
+            JAN_09,
+            vec![],
+            None,
+        ),
+    );
+
+    mock.add_oauth_user(&human_user("admin-1", "Admin"));
+    mock.set_user_guilds("admin-1", &[GUILD]);
+    mock.add_oauth_user(&human_user("member-1", "Member One"));
+    mock.set_user_guilds("member-1", &[GUILD]);
+
+    env
+}
+
+async fn wait_for_status(
+    env: &TestEnv,
+    session: &Session,
+    scan_id: &str,
+    wanted: &[&str],
+) -> Value {
+    let path = format!("/api/scans/{scan_id}");
+    let mut last = Value::Null;
+    for _ in 0..600 {
+        let resp = env.get(&path, session).await;
+        if resp.status == StatusCode::OK {
+            last = resp.json.clone();
+            let status = last["scan"]["status"].as_str().unwrap_or("");
+            if wanted.contains(&status) {
+                return last;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("timed out waiting for scan status {wanted:?}; last response: {last}");
+}
+
+#[tokio::test]
+async fn admin_scan_end_to_end_with_full_analytics() {
+    let env = setup_fixture().await;
+    let admin = env.login_user("admin-1").await;
+
+    // Scan setup preflight lists message-bearing channels and inventories.
+    let setup = env
+        .get(&format!("/api/guilds/{GUILD}/scan-setup"), &admin)
+        .await;
+    assert_eq!(setup.status, StatusCode::OK, "{}", setup.body);
+    assert_eq!(setup.json["guild"]["name"], "Fixture Server");
+    let setup_channels = setup.json["channels"].as_array().unwrap();
+    assert_eq!(setup_channels.len(), 3);
+    assert_eq!(setup.json["emoji_count"], 2);
+    assert_eq!(setup.json["sticker_count"], 2);
+
+    let created = env
+        .post_admin(
+            &format!("/api/guilds/{GUILD}/scans"),
+            json!({}),
+            &admin,
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+    let scan_id = created.json["scan"]["id"].as_str().unwrap().to_string();
+    assert!(created.json["channels"].is_array());
+
+    let detail = wait_for_status(&env, &admin, &scan_id, &["completed", "failed"]).await;
+    assert_eq!(detail["scan"]["status"], "completed", "{detail}");
+    assert_eq!(detail["scan"]["progress"]["channels_total"], 5);
+    assert_eq!(detail["scan"]["progress"]["channels_done"], 5);
+    assert_eq!(detail["scan"]["progress"]["channels_skipped"], 0);
+    assert_eq!(detail["scan"]["progress"]["channels_failed"], 0);
+    assert_eq!(detail["scan"]["progress"]["channels_remaining"], 0);
+    assert_eq!(detail["scan"]["progress"]["messages_scanned"], 7);
+    assert_eq!(detail["scan"]["progress"]["messages_included"], 7);
+    assert_eq!(detail["scan"]["progress"]["emoji_occurrences"], 12);
+    assert_eq!(detail["scan"]["progress"]["reaction_adds"], 5);
+    assert_eq!(detail["scan"]["progress"]["stickers_sent"], 3);
+    assert_eq!(detail["warnings"].as_array().unwrap().len(), 0);
+    let channels = detail["channels"].as_array().unwrap();
+    assert_eq!(channels.len(), 5);
+    assert!(channels.iter().all(|c| c["status"] == "done"));
+    let names: Vec<&str> = channels
+        .iter()
+        .map(|c| c["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, vec!["general", "media", "Cool post", "Off-topic", "Old thread"]);
+    assert_eq!(channels[2]["parent_name"], "memes");
+    assert_eq!(channels[3]["parent_name"], "general");
+
+    // ---- Summary (defaults: human members only) ----
+    let snap = format!("/api/snapshots/{scan_id}");
+    let summary = env.get(&format!("{snap}/summary"), &admin).await;
+    assert_eq!(summary.status, StatusCode::OK, "{}", summary.body);
+    let totals = &summary.json["totals"];
+    assert_eq!(totals["total_actions"], 18);
+    assert_eq!(totals["message_emoji_occurrences"], 11);
+    assert_eq!(totals["message_emoji_custom_occurrences"], 4);
+    assert_eq!(totals["message_emoji_unicode_occurrences"], 7);
+    assert_eq!(totals["messages_with_emoji"], 6);
+    assert_eq!(totals["emoji_users"], 4);
+    assert_eq!(totals["unique_message_emojis"], 4);
+    assert_eq!(totals["reaction_adds"], 5);
+    assert_eq!(totals["reaction_normal_adds"], 4);
+    assert_eq!(totals["reaction_burst_adds"], 1);
+    assert_eq!(totals["reacted_messages"], 2);
+    assert_eq!(totals["reaction_users"], 4);
+    assert_eq!(totals["unique_reaction_emojis"], 2);
+    assert_eq!(totals["sticker_sends"], 2);
+    assert_eq!(totals["messages_with_stickers"], 1);
+    assert_eq!(totals["sticker_users"], 1);
+    assert_eq!(totals["unique_stickers"], 2);
+    assert_eq!(totals["unique_members"], 5);
+    assert_eq!(summary.json["coverage"]["channels_done"], 5);
+    assert_eq!(summary.json["available_filters"]["channels"].as_array().unwrap().len(), 5);
+    assert_eq!(summary.json["snapshot"]["guild_name"], "Fixture Server");
+
+    // Including bots and webhooks adds the bot's message emoji and sticker.
+    let all = env
+        .get(&format!("{snap}/summary?author_scope=all"), &admin)
+        .await;
+    assert_eq!(all.json["totals"]["message_emoji_occurrences"], 12);
+    assert_eq!(all.json["totals"]["sticker_sends"], 3);
+    assert_eq!(all.json["totals"]["reaction_adds"], 5);
+    assert_eq!(all.json["totals"]["unique_members"], 6);
+    assert_eq!(all.json["totals"]["total_actions"], 20);
+
+    // Super reaction filter only.
+    let super_only = env
+        .get(&format!("{snap}/summary?reaction_kind=super"), &admin)
+        .await;
+    assert_eq!(super_only.json["totals"]["reaction_adds"], 1);
+    assert_eq!(super_only.json["totals"]["reaction_burst_adds"], 1);
+    assert_eq!(super_only.json["totals"]["reaction_normal_adds"], 0);
+    assert_eq!(super_only.json["totals"]["reaction_users"], 1);
+    assert_eq!(super_only.json["totals"]["total_actions"], 14);
+
+    // ---- Emoji leaderboard (message content) ----
+    let emojis = env.get(&format!("{snap}/emojis"), &admin).await;
+    assert_eq!(emojis.status, StatusCode::OK, "{}", emojis.body);
+    assert_eq!(emojis.json["usage"], "messages");
+    assert_eq!(emojis.json["total"], 4);
+    assert_eq!(emojis.json["scope_count"], 11);
+    let items = emojis.json["items"].as_array().unwrap();
+    assert_eq!(items.len(), 4);
+    assert_eq!(items[0]["emoji_key"], "unicode:🔥");
+    assert_eq!(items[0]["count"], 6);
+    assert_eq!(items[0]["messages"], 4);
+    assert_eq!(items[0]["unique_users"], 3);
+    assert_eq!(items[0]["source"], "unicode");
+    assert!((items[0]["share"].as_f64().unwrap() - 6.0 / 11.0).abs() < 1e-9);
+
+    let pepe = items.iter().find(|i| i["emoji_key"] == format!("custom:{EMOJI_PEPE}")).unwrap();
+    assert_eq!(pepe["name"], "pepe");
+    assert_eq!(pepe["display"], "pepe");
+    assert_eq!(pepe["custom_emoji_id"], EMOJI_PEPE);
+    assert_eq!(pepe["kind"], "custom");
+    assert_eq!(pepe["source"], "guild");
+    assert_eq!(pepe["count"], 3);
+    assert_eq!(pepe["messages"], 3);
+    assert_eq!(pepe["unique_users"], 3);
+    assert!(pepe.get("normal_count").is_none());
+
+    let ext = items.iter().find(|i| i["emoji_key"] == format!("custom:{EMOJI_EXT}")).unwrap();
+    assert_eq!(ext["source"], "external");
+    assert_eq!(ext["count"], 1);
+    let party = items.iter().find(|i| i["emoji_key"] == "unicode:🎉").unwrap();
+    assert_eq!(party["name"], "party popper");
+    assert_eq!(party["count"], 1);
+
+    let search = env.get(&format!("{snap}/emojis?q=pepe"), &admin).await;
+    assert_eq!(search.json["total"], 1);
+    assert_eq!(search.json["scope_count"], 11);
+    assert_eq!(search.json["items"].as_array().unwrap().len(), 1);
+
+    let top2 = env.get(&format!("{snap}/emojis?limit=2&offset=1&sort=count"), &admin).await;
+    assert_eq!(top2.json["total"], 4);
+    assert_eq!(top2.json["items"].as_array().unwrap().len(), 2);
+    assert_eq!(top2.json["items"][0]["emoji_key"], format!("custom:{EMOJI_PEPE}"));
+
+    // ---- Reaction leaderboard ----
+    let reactions = env.get(&format!("{snap}/emojis?kind=reactions"), &admin).await;
+    assert_eq!(reactions.status, StatusCode::OK, "{}", reactions.body);
+    assert_eq!(reactions.json["usage"], "reactions");
+    assert_eq!(reactions.json["total"], 2);
+    assert_eq!(reactions.json["scope_count"], 5);
+    let ritems = reactions.json["items"].as_array().unwrap();
+    let fire = ritems.iter().find(|i| i["emoji_key"] == "unicode:🔥").unwrap();
+    assert_eq!(fire["count"], 4);
+    assert_eq!(fire["normal_count"], 3);
+    assert_eq!(fire["burst_count"], 1);
+    assert_eq!(fire["messages"], 2);
+    assert_eq!(fire["unique_users"], 4);
+    assert!((fire["share"].as_f64().unwrap() - 0.8).abs() < 1e-9);
+    let pepe_r = ritems.iter().find(|i| i["emoji_key"] == format!("custom:{EMOJI_PEPE}")).unwrap();
+    assert_eq!(pepe_r["count"], 1);
+    assert_eq!(pepe_r["normal_count"], 1);
+    assert_eq!(pepe_r["burst_count"], 0);
+    assert_eq!(pepe_r["messages"], 1);
+    assert_eq!(pepe_r["unique_users"], 1);
+
+    let super_reactions = env
+        .get(&format!("{snap}/emojis?kind=reactions&reaction_kind=super"), &admin)
+        .await;
+    assert_eq!(super_reactions.json["scope_count"], 1);
+    let sitems = super_reactions.json["items"].as_array().unwrap();
+    assert_eq!(sitems.len(), 1);
+    assert_eq!(sitems[0]["count"], 1);
+    assert_eq!(sitems[0]["burst_count"], 1);
+    assert_eq!(sitems[0]["normal_count"], 0);
+
+    // ---- Stickers ----
+    let stickers = env.get(&format!("{snap}/stickers"), &admin).await;
+    assert_eq!(stickers.status, StatusCode::OK, "{}", stickers.body);
+    assert_eq!(stickers.json["total"], 2);
+    assert_eq!(stickers.json["scope_count"], 2);
+    let sitems = stickers.json["items"].as_array().unwrap();
+    let guild_sticker_row = sitems.iter().find(|s| s["sticker_id"] == STICKER_GUILD).unwrap();
+    assert_eq!(guild_sticker_row["name"], "guild-wave");
+    assert_eq!(guild_sticker_row["source"], "guild");
+    assert_eq!(guild_sticker_row["in_guild"], true);
+    assert_eq!(guild_sticker_row["count"], 1);
+    let other_sticker_row = sitems.iter().find(|s| s["sticker_id"] == STICKER_OTHER).unwrap();
+    assert_eq!(other_sticker_row["source"], "other");
+    assert_eq!(other_sticker_row["in_guild"], false);
+    assert_eq!(other_sticker_row["name"], "standard-party");
+    let all_stickers = env
+        .get(&format!("{snap}/stickers?author_scope=all"), &admin)
+        .await;
+    let g = all_stickers.json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["sticker_id"] == STICKER_GUILD)
+        .unwrap();
+    assert_eq!(g["count"], 2);
+    assert_eq!(all_stickers.json["scope_count"], 3);
+
+    // ---- Members ----
+    let members = env.get(&format!("{snap}/members"), &admin).await;
+    assert_eq!(members.status, StatusCode::OK, "{}", members.body);
+    assert_eq!(members.json["total"], 5);
+    let mitems = members.json["items"].as_array().unwrap();
+    let ids: Vec<&str> = mitems.iter().map(|m| m["user"]["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, vec![BOB, ALICE, CARA, DAN, EVE]);
+    let bob = &mitems[0];
+    assert_eq!(bob["emoji_occurrences"], 3);
+    assert_eq!(bob["emoji_messages"], 1);
+    assert_eq!(bob["reaction_adds"], 2);
+    assert_eq!(bob["normal_reactions"], 2);
+    assert_eq!(bob["super_reactions"], 0);
+    assert_eq!(bob["sticker_sends"], 2);
+    assert_eq!(bob["total_actions"], 7);
+    let alice = &mitems[1];
+    assert_eq!(alice["emoji_occurrences"], 5);
+    assert_eq!(alice["emoji_messages"], 2);
+    assert_eq!(alice["total_actions"], 5);
+    let dan = &mitems[3];
+    assert_eq!(dan["reaction_adds"], 1);
+    assert_eq!(dan["super_reactions"], 1);
+    assert_eq!(dan["emoji_occurrences"], 1);
+    let eve = &mitems[4];
+    assert_eq!(eve["emoji_occurrences"], 0);
+    assert_eq!(eve["reaction_adds"], 1);
+
+    let members_by_emoji = env.get(&format!("{snap}/members?sort=emoji"), &admin).await;
+    let order: Vec<&str> = members_by_emoji.json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["user"]["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(order, vec![ALICE, BOB, CARA, DAN, EVE]);
+
+    // ---- Channels ----
+    let channel_stats = env.get(&format!("{snap}/channels"), &admin).await;
+    assert_eq!(channel_stats.status, StatusCode::OK, "{}", channel_stats.body);
+    assert_eq!(channel_stats.json["total"], 5);
+    let citems = channel_stats.json["items"].as_array().unwrap();
+    let t1 = citems.iter().find(|c| c["channel_id"] == T1).unwrap();
+    assert_eq!(t1["name"], "general");
+    assert_eq!(t1["emoji_occurrences"], 7);
+    assert_eq!(t1["reaction_adds"], 4);
+    assert_eq!(t1["sticker_sends"], 2);
+    assert_eq!(t1["total_actions"], 13);
+    assert_eq!(t1["unique_members"], 4);
+    let t2 = citems.iter().find(|c| c["channel_id"] == T2).unwrap();
+    assert_eq!(t2["emoji_occurrences"], 1);
+    assert_eq!(t2["reaction_adds"], 1);
+    assert_eq!(t2["sticker_sends"], 0);
+    assert_eq!(t2["total_actions"], 2);
+    assert_eq!(t2["unique_members"], 2);
+    let th1 = citems.iter().find(|c| c["channel_id"] == TH1).unwrap();
+    assert_eq!(th1["is_thread"], true);
+    assert_eq!(th1["parent_name"], "memes");
+    assert_eq!(th1["total_actions"], 1);
+
+    // ---- Inventory (unused server emoji and stickers) ----
+    let inventory = env.get(&format!("{snap}/inventory"), &admin).await;
+    assert_eq!(inventory.status, StatusCode::OK, "{}", inventory.body);
+    let inv_emojis = inventory.json["emojis"].as_array().unwrap();
+    assert_eq!(inv_emojis.len(), 2);
+    assert_eq!(inv_emojis[0]["emoji_key"], format!("custom:{EMOJI_UNUSED}"));
+    assert_eq!(inv_emojis[0]["total_uses"], 0);
+    assert_eq!(inv_emojis[0]["used"], false);
+    assert_eq!(inv_emojis[1]["emoji_key"], format!("custom:{EMOJI_PEPE}"));
+    assert_eq!(inv_emojis[1]["message_occurrences"], 3);
+    assert_eq!(inv_emojis[1]["reaction_adds"], 1);
+    assert_eq!(inv_emojis[1]["total_uses"], 4);
+    assert_eq!(inv_emojis[1]["used"], true);
+    let inv_stickers = inventory.json["stickers"].as_array().unwrap();
+    assert_eq!(inv_stickers.len(), 2);
+    assert_eq!(inv_stickers[0]["sticker_id"], STICKER_UNUSED);
+    assert_eq!(inv_stickers[0]["sends"], 0);
+    assert_eq!(inv_stickers[0]["used"], false);
+    assert_eq!(inv_stickers[1]["sticker_id"], STICKER_GUILD);
+    assert_eq!(inv_stickers[1]["sends"], 1);
+    assert_eq!(inv_stickers[1]["used"], true);
+
+    // ---- Time series (UTC daily buckets, zero-filled) ----
+    let from_jan09 = "2026-01-09T00:00:00Z";
+    let to_jan14 = "2026-01-14T23:59:59Z";
+    let from_ms = chrono::DateTime::parse_from_rfc3339(from_jan09).unwrap().timestamp_millis();
+    let to_ms = chrono::DateTime::parse_from_rfc3339(to_jan14).unwrap().timestamp_millis();
+    let ts = env
+        .get(
+            &format!("{snap}/timeseries?granularity=day&from={from_ms}&to={to_ms}"),
+            &admin,
+        )
+        .await;
+    assert_eq!(ts.status, StatusCode::OK, "{}", ts.body);
+    assert_eq!(ts.json["granularity"], "day");
+    let points = ts.json["points"].as_array().unwrap();
+    assert_eq!(points.len(), 6);
+    let sum_emoji: i64 = points.iter().map(|p| p["message_emoji"].as_i64().unwrap()).sum();
+    let sum_reactions: i64 = points.iter().map(|p| p["reaction"].as_i64().unwrap()).sum();
+    let sum_stickers: i64 = points.iter().map(|p| p["sticker"].as_i64().unwrap()).sum();
+    assert_eq!((sum_emoji, sum_reactions, sum_stickers), (10, 5, 2));
+    let jan10_start = chrono::DateTime::parse_from_rfc3339("2026-01-10T00:00:00Z")
+        .unwrap()
+        .timestamp_millis();
+    let jan10 = points.iter().find(|p| p["bucket_start"] == jan10_start).unwrap();
+    assert_eq!(jan10["message_emoji"], 4);
+    assert_eq!(jan10["reaction"], 4);
+    assert_eq!(jan10["sticker"], 0);
+    let jan11 = points.iter().find(|p| p["bucket_start"] == jan10_start + 86_400_000).unwrap();
+    assert_eq!(jan11["message_emoji"], 3);
+    assert_eq!(jan11["reaction"], 0);
+    assert_eq!(jan11["sticker"], 2);
+    let ts_week = env
+        .get(
+            &format!("{snap}/timeseries?granularity=week&from={from_ms}&to={to_ms}"),
+            &admin,
+        )
+        .await;
+    let wpoints = ts_week.json["points"].as_array().unwrap();
+    assert_eq!(wpoints.len(), 2);
+    assert_eq!(wpoints[0]["message_emoji"], 8);
+    assert_eq!(wpoints[0]["reaction"], 4);
+    assert_eq!(wpoints[0]["sticker"], 2);
+    assert_eq!(wpoints[1]["message_emoji"], 2);
+    assert_eq!(wpoints[1]["reaction"], 1);
+    let ts_month = env
+        .get(
+            &format!("{snap}/timeseries?granularity=month&from={from_ms}&to={to_ms}"),
+            &admin,
+        )
+        .await;
+    let mpoints = ts_month.json["points"].as_array().unwrap();
+    assert_eq!(mpoints.len(), 1);
+    assert_eq!(mpoints[0]["message_emoji"], 10);
+
+    // ---- Filters: date range Jan 12-13 and single channel T1 ----
+    let jan12_ms = chrono::DateTime::parse_from_rfc3339("2026-01-12T00:00:00Z").unwrap().timestamp_millis();
+    let jan13_end_ms = chrono::DateTime::parse_from_rfc3339("2026-01-13T23:59:59Z").unwrap().timestamp_millis();
+    let ranged = env
+        .get(
+            &format!("{snap}/summary?from={jan12_ms}&to={jan13_end_ms}"),
+            &admin,
+        )
+        .await;
+    assert_eq!(ranged.json["totals"]["message_emoji_occurrences"], 1);
+    assert_eq!(ranged.json["totals"]["reaction_adds"], 1);
+    assert_eq!(ranged.json["totals"]["sticker_sends"], 0);
+    assert_eq!(ranged.json["totals"]["total_actions"], 2);
+    assert_eq!(ranged.json["totals"]["unique_members"], 2);
+
+    let t1_only = env
+        .get(&format!("{snap}/emojis?channels={T1}"), &admin)
+        .await;
+    assert_eq!(t1_only.json["scope_count"], 7);
+    let fire_t1 = t1_only.json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["emoji_key"] == "unicode:🔥")
+        .unwrap();
+    assert_eq!(fire_t1["count"], 4);
+    let t1_channels = env
+        .get(&format!("{snap}/channels?channels={T1}"), &admin)
+        .await;
+    assert_eq!(t1_channels.json["total"], 1);
+    assert_eq!(t1_channels.json["items"][0]["channel_id"], T1);
+
+    // ---- Emoji details ----
+    let pepe_detail = env
+        .get(
+            &format!("{snap}/emojis/detail?emoji_key=custom:{EMOJI_PEPE}&kind=messages"),
+            &admin,
+        )
+        .await;
+    assert_eq!(pepe_detail.status, StatusCode::OK, "{}", pepe_detail.body);
+    assert_eq!(pepe_detail.json["emoji"]["name"], "pepe");
+    assert_eq!(pepe_detail.json["count"], 3);
+    assert_eq!(pepe_detail.json["messages"], 3);
+    assert_eq!(pepe_detail.json["unique_users"], 3);
+    assert!((pepe_detail.json["share"].as_f64().unwrap() - 3.0 / 11.0).abs() < 1e-9);
+    let pepe_series = pepe_detail.json["timeseries"].as_array().unwrap();
+    assert_eq!(pepe_series.len(), 5, "Jan 10..Jan 14 zero-filled");
+    let pepe_counts: Vec<i64> = pepe_series.iter().map(|p| p["count"].as_i64().unwrap()).collect();
+    assert_eq!(pepe_counts, vec![1, 1, 0, 0, 1]);
+    let top_users = pepe_detail.json["top_users"].as_array().unwrap();
+    assert_eq!(top_users.len(), 3);
+    assert_eq!(top_users[0]["user_id"], ALICE);
+    assert_eq!(top_users[0]["count"], 1);
+    let pepe_channels = pepe_detail.json["channels"].as_array().unwrap();
+    assert_eq!(pepe_channels[0]["channel_id"], T1);
+    assert_eq!(pepe_channels[0]["count"], 2);
+
+    let fire_detail = env
+        .get(
+            &format!("{snap}/emojis/detail?kind=reactions&emoji_key=unicode:%F0%9F%94%A5"),
+            &admin,
+        )
+        .await;
+    assert_eq!(fire_detail.status, StatusCode::OK, "{}", fire_detail.body);
+    assert_eq!(fire_detail.json["count"], 4);
+    assert_eq!(fire_detail.json["normal_count"], 3);
+    assert_eq!(fire_detail.json["burst_count"], 1);
+    assert_eq!(fire_detail.json["unique_users"], 4);
+
+    // ---- Sticker details ----
+    let sticker_detail = env
+        .get(
+            &format!("{snap}/stickers/detail?sticker_id={STICKER_GUILD}"),
+            &admin,
+        )
+        .await;
+    assert_eq!(sticker_detail.status, StatusCode::OK, "{}", sticker_detail.body);
+    assert_eq!(sticker_detail.json["sticker"]["name"], "guild-wave");
+    assert_eq!(sticker_detail.json["count"], 1);
+    assert_eq!(sticker_detail.json["messages"], 1);
+    assert_eq!(sticker_detail.json["unique_users"], 1);
+    assert_eq!(sticker_detail.json["top_users"][0]["user_id"], BOB);
+    assert_eq!(sticker_detail.json["channels"][0]["channel_id"], T1);
+
+    // ---- Viewer access to the completed scan ----
+    let viewer = env.login_user("member-1").await;
+    let snapshots = env.get("/api/snapshots", &viewer).await;
+    assert_eq!(snapshots.status, StatusCode::OK);
+    let snaps = snapshots.json["snapshots"].as_array().unwrap();
+    assert_eq!(snaps.len(), 1);
+    assert_eq!(snaps[0]["id"], scan_id);
+    let viewer_summary = env.get(&format!("{snap}/summary"), &viewer).await;
+    assert_eq!(viewer_summary.status, StatusCode::OK);
+    assert_eq!(viewer_summary.json["totals"]["total_actions"], 18);
+    assert_eq!(
+        env.get(&format!("/api/scans/{scan_id}"), &viewer).await.status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        env.get(&format!("/api/scans/{scan_id}"), &admin).await.status,
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn scan_honors_scope_and_dates_and_recovers_from_rate_limit() {
+    let env = setup_fixture().await;
+    let admin = env.login_user("admin-1").await;
+    env.mock.set_rate_limit_messages(1);
+
+    // Only #general, no threads, only messages on Jan 11.
+    let jan11_start = chrono::DateTime::parse_from_rfc3339("2026-01-11T00:00:00Z")
+        .unwrap()
+        .timestamp_millis();
+    let jan11_end = chrono::DateTime::parse_from_rfc3339("2026-01-11T23:59:59Z")
+        .unwrap()
+        .timestamp_millis();
+    let created = env
+        .post_admin(
+            &format!("/api/guilds/{GUILD}/scans"),
+            json!({
+                "channel_ids": [T1],
+                "include_threads": false,
+                "date_from": jan11_start,
+                "date_to": jan11_end,
+            }),
+            &admin,
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+    let scan_id = created.json["scan"]["id"].as_str().unwrap().to_string();
+
+    let detail = wait_for_status(&env, &admin, &scan_id, &["completed", "failed"]).await;
+    assert_eq!(detail["scan"]["status"], "completed", "{detail}");
+    assert_eq!(detail["scan"]["progress"]["channels_total"], 1);
+    assert_eq!(detail["scan"]["progress"]["channels_done"], 1);
+    assert_eq!(detail["scan"]["progress"]["messages_included"], 1);
+    assert_eq!(detail["scan"]["progress"]["messages_scanned"], 1);
+    assert_eq!(detail["scan"]["progress"]["emoji_occurrences"], 3);
+    assert_eq!(detail["scan"]["progress"]["reaction_adds"], 0);
+    assert_eq!(detail["scan"]["progress"]["stickers_sent"], 2);
+    assert_eq!(detail["channels"].as_array().unwrap().len(), 1);
+    assert_eq!(detail["channels"][0]["channel_id"], T1);
+    assert_eq!(env.mock.state.rate_limit_messages.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+    let snap = format!("/api/snapshots/{scan_id}");
+    let summary = env.get(&format!("{snap}/summary"), &admin).await;
+    assert_eq!(summary.json["totals"]["message_emoji_occurrences"], 3);
+    assert_eq!(summary.json["totals"]["message_emoji_custom_occurrences"], 1);
+    assert_eq!(summary.json["totals"]["message_emoji_unicode_occurrences"], 2);
+    assert_eq!(summary.json["totals"]["reaction_adds"], 0);
+    assert_eq!(summary.json["totals"]["sticker_sends"], 2);
+    assert_eq!(summary.json["totals"]["unique_stickers"], 2);
+    assert_eq!(summary.json["totals"]["unique_members"], 1);
+    assert_eq!(summary.json["totals"]["total_actions"], 5);
+    let channels = env.get(&format!("{snap}/channels"), &admin).await;
+    assert_eq!(channels.json["total"], 1);
+}
+
+#[tokio::test]
+async fn scan_records_skipped_channels_and_warnings() {
+    let env = setup_fixture().await;
+    let admin = env.login_user("admin-1").await;
+
+    // #media returns 404 (message map removed); the active Off-topic thread returns 403.
+    env.mock.remove_messages_channel(T2);
+    env.mock.forbid_channel(TH2);
+
+    let created = env
+        .post_admin(&format!("/api/guilds/{GUILD}/scans"), json!({}), &admin)
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+    let scan_id = created.json["scan"]["id"].as_str().unwrap().to_string();
+    let detail = wait_for_status(&env, &admin, &scan_id, &["completed", "failed"]).await;
+    assert_eq!(detail["scan"]["status"], "completed", "{detail}");
+    assert_eq!(detail["scan"]["progress"]["channels_total"], 5);
+    assert_eq!(detail["scan"]["progress"]["channels_done"], 3);
+    assert_eq!(detail["scan"]["progress"]["channels_skipped"], 2);
+    assert_eq!(detail["scan"]["progress"]["channels_failed"], 0);
+    assert_eq!(detail["scan"]["progress"]["channels_remaining"], 0);
+
+    let channels = detail["channels"].as_array().unwrap();
+    let media = channels.iter().find(|c| c["channel_id"] == T2).unwrap();
+    assert_eq!(media["status"], "skipped");
+    assert_eq!(media["skip_reason"], "not_found");
+    let off_topic = channels.iter().find(|c| c["channel_id"] == TH2).unwrap();
+    assert_eq!(off_topic["status"], "skipped");
+    assert_eq!(off_topic["skip_reason"], "missing_access");
+
+    let warnings = detail["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 2);
+    assert!(warnings.iter().all(|w| w["code"] == "channel_skipped"));
+    let media_warning = warnings
+        .iter()
+        .find(|w| w["channel_id"] == T2)
+        .expect("warning for #media");
+    assert!(media_warning["message"].as_str().unwrap().contains("media"));
+    let thread_warning = warnings
+        .iter()
+        .find(|w| w["channel_id"] == TH2)
+        .expect("warning for Off-topic thread");
+    assert!(thread_warning["message"].as_str().unwrap().contains("Off-topic"));
+
+    let summary = env
+        .get(&format!("/api/snapshots/{scan_id}/summary"), &admin)
+        .await;
+    assert_eq!(summary.status, StatusCode::OK, "{}", summary.body);
+    assert_eq!(summary.json["coverage"]["channels_skipped"], 2);
+    assert_eq!(summary.json["coverage"]["warnings"].as_array().unwrap().len(), 2);
+    assert_eq!(summary.json["totals"]["message_emoji_occurrences"], 9);
+    assert_eq!(summary.json["available_filters"]["channels"].as_array().unwrap().len(), 3);
+    // 2026-01-12 (bot msg) has a human reaction and 2026-01-13 thread message remains.
+    let channels_summary = env
+        .get(&format!("/api/snapshots/{scan_id}/channels"), &admin)
+        .await;
+    assert_eq!(channels_summary.json["total"], 3);
+}
+
+#[tokio::test]
+async fn concurrent_scans_conflict_and_cancel_resume_delete_work() {
+    let env = setup_fixture().await;
+    let admin = env.login_user("admin-1").await;
+    let viewer = env.login_user("member-1").await;
+    env.mock.set_message_delay_ms(250);
+
+    let created = env
+        .post_admin(&format!("/api/guilds/{GUILD}/scans"), json!({}), &admin)
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+    let scan_id = created.json["scan"]["id"].as_str().unwrap().to_string();
+    assert!(matches!(
+        created.json["scan"]["status"].as_str(),
+        Some("queued") | Some("running")
+    ));
+
+    // Only one scan may run at a time, including across guilds.
+    let conflict = env
+        .post_admin(&format!("/api/guilds/{GUILD}/scans"), json!({}), &admin)
+        .await;
+    assert_eq!(conflict.status, StatusCode::CONFLICT, "{}", conflict.body);
+    assert_eq!(conflict.json["error"]["code"], "conflict");
+
+    // Viewers cannot watch live progress; admins can.
+    assert_eq!(env.get(&format!("/api/scans/{scan_id}"), &viewer).await.status, StatusCode::FORBIDDEN);
+    let progress = env.get(&format!("/api/scans/{scan_id}"), &admin).await;
+    assert_eq!(progress.status, StatusCode::OK);
+    assert!(matches!(
+        progress.json["scan"]["status"].as_str(),
+        Some("queued") | Some("running")
+    ));
+
+    // Cancel the active scan.
+    let cancel = env
+        .post_admin(&format!("/api/scans/{scan_id}/cancel"), json!({}), &admin)
+        .await;
+    assert_eq!(cancel.status, StatusCode::OK, "{}", cancel.body);
+    let cancelled = wait_for_status(&env, &admin, &scan_id, &["cancelled"]).await;
+    let done_before = cancelled["scan"]["progress"]["channels_done"].as_i64().unwrap();
+    assert!(done_before < 5, "scan should not have completed before cancel: {cancelled}");
+    assert_eq!(
+        env.get(&format!("/api/snapshots/{scan_id}/summary"), &admin).await.status,
+        StatusCode::NOT_FOUND,
+        "cancelled scans are not snapshots"
+    );
+    assert!(!env
+        .get("/api/snapshots", &admin)
+        .await
+        .json["snapshots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|s| s["id"] == scan_id));
+    // Delete while still active is impossible now (it's terminal), but resuming a non-cancelled
+    // completed scan is rejected later; here verify wrong state transitions are rejected.
+    let resume_completed = env
+        .post_admin(&format!("/api/scans/{scan_id}/cancel"), json!({}), &admin)
+        .await;
+    assert_eq!(resume_completed.status, StatusCode::CONFLICT);
+
+    // Resume and let it finish.
+    env.mock.set_message_delay_ms(0);
+    let resume = env
+        .post_admin(&format!("/api/scans/{scan_id}/resume"), json!({}), &admin)
+        .await;
+    assert_eq!(resume.status, StatusCode::OK, "{}", resume.body);
+    let completed = wait_for_status(&env, &admin, &scan_id, &["completed", "failed"]).await;
+    assert_eq!(completed["scan"]["status"], "completed", "{completed}");
+    assert_eq!(completed["scan"]["progress"]["channels_done"], 5);
+    assert_eq!(completed["scan"]["progress"]["channels_skipped"], 0);
+    assert_eq!(completed["scan"]["progress"]["channels_failed"], 0);
+    assert_eq!(completed["scan"]["progress"]["messages_included"], 7);
+    assert_eq!(completed["scan"]["progress"]["messages_scanned"], 7);
+    assert_eq!(completed["scan"]["progress"]["emoji_occurrences"], 12);
+    assert_eq!(completed["scan"]["progress"]["reaction_adds"], 5);
+    assert_eq!(completed["scan"]["progress"]["stickers_sent"], 3);
+
+    // Resumed scan data is complete and not double counted.
+    let summary = env
+        .get(&format!("/api/snapshots/{scan_id}/summary"), &admin)
+        .await;
+    assert_eq!(summary.status, StatusCode::OK, "{}", summary.body);
+    assert_eq!(summary.json["totals"]["total_actions"], 18);
+    assert_eq!(summary.json["totals"]["message_emoji_occurrences"], 11);
+    assert_eq!(summary.json["totals"]["reaction_adds"], 5);
+    assert_eq!(summary.json["totals"]["sticker_sends"], 2);
+    assert_eq!(summary.json["totals"]["unique_members"], 5);
+
+    // Viewers now see the completed snapshot.
+    let viewer_snaps = env.get("/api/snapshots", &viewer).await;
+    assert_eq!(viewer_snaps.json["snapshots"].as_array().unwrap().len(), 1);
+    assert_eq!(viewer_snaps.json["snapshots"][0]["id"], scan_id);
+    assert_eq!(
+        env.get(&format!("/api/snapshots/{scan_id}/summary"), &viewer).await.status,
+        StatusCode::OK
+    );
+
+    // A new scan can start once the first finished; active scans cannot be deleted.
+    env.mock.set_message_delay_ms(300);
+    let second = env
+        .post_admin(&format!("/api/guilds/{GUILD}/scans"), json!({}), &admin)
+        .await;
+    assert_eq!(second.status, StatusCode::CREATED, "{}", second.body);
+    let second_id = second.json["scan"]["id"].as_str().unwrap().to_string();
+    let delete_active = env.delete_admin(&format!("/api/scans/{second_id}"), &admin).await;
+    assert_eq!(delete_active.status, StatusCode::CONFLICT, "{}", delete_active.body);
+    let cancel_second = env
+        .post_admin(&format!("/api/scans/{second_id}/cancel"), json!({}), &admin)
+        .await;
+    assert_eq!(cancel_second.status, StatusCode::OK);
+    wait_for_status(&env, &admin, &second_id, &["cancelled"]).await;
+    let delete_cancelled = env.delete_admin(&format!("/api/scans/{second_id}"), &admin).await;
+    assert_eq!(delete_cancelled.status, StatusCode::NO_CONTENT);
+    assert_eq!(env.get(&format!("/api/scans/{second_id}"), &admin).await.status, StatusCode::NOT_FOUND);
+
+    // Deleting the completed snapshot removes it for viewers too.
+    env.mock.set_message_delay_ms(0);
+    let delete_completed = env.delete_admin(&format!("/api/scans/{scan_id}"), &admin).await;
+    assert_eq!(delete_completed.status, StatusCode::NO_CONTENT);
+    assert_eq!(env.get(&format!("/api/snapshots/{scan_id}/summary"), &admin).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        env.get("/api/snapshots", &viewer).await.json["snapshots"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+}
+
+#[tokio::test]
+async fn scan_creation_validates_inputs_and_state_transitions() {
+    let env = setup_fixture().await;
+    let admin = env.login_user("admin-1").await;
+
+    let empty_channels = env
+        .post_admin(
+            &format!("/api/guilds/{GUILD}/scans"),
+            json!({ "channel_ids": [] }),
+            &admin,
+        )
+        .await;
+    assert_eq!(empty_channels.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(empty_channels.json["error"]["code"], "validation_error");
+
+    let bad_dates = env
+        .post_admin(
+            &format!("/api/guilds/{GUILD}/scans"),
+            json!({ "date_from": 2000, "date_to": 1000 }),
+            &admin,
+        )
+        .await;
+    assert_eq!(bad_dates.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let bad_channel = env
+        .post_admin(
+            &format!("/api/guilds/{GUILD}/scans"),
+            json!({ "channel_ids": ["not-a-channel"] }),
+            &admin,
+        )
+        .await;
+    assert_eq!(bad_channel.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let bad_guild = env
+        .post_admin("/api/guilds/not-a-guild/scans", json!({}), &admin)
+        .await;
+    assert_eq!(bad_guild.status, StatusCode::BAD_REQUEST);
+
+    let unknown_guild = env
+        .post_admin("/api/guilds/123456789012345678/scans", json!({}), &admin)
+        .await;
+    assert_eq!(unknown_guild.status, StatusCode::NOT_FOUND, "{}", unknown_guild.body);
+
+    let setup_bad = env.get("/api/guilds/not-a-guild/scan-setup", &admin).await;
+    assert_eq!(setup_bad.status, StatusCode::BAD_REQUEST);
+
+    assert_eq!(env.get("/api/scans/missing", &admin).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        env.post_admin("/api/scans/missing/cancel", json!({}), &admin).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        env.post_admin("/api/scans/missing/resume", json!({}), &admin).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(env.delete_admin("/api/scans/missing", &admin).await.status, StatusCode::NOT_FOUND);
+
+    // Completed scans cannot be cancelled or resumed.
+    seed_snapshot(&env, "done-scan", GUILD, "Fixture Server", "admin-1", "completed").await;
+    assert_eq!(
+        env.post_admin("/api/scans/done-scan/cancel", json!({}), &admin).await.status,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        env.post_admin("/api/scans/done-scan/resume", json!({}), &admin).await.status,
+        StatusCode::CONFLICT
+    );
+
+    // Invalid analytics filters are rejected with a validation error.
+    for uri in [
+        "/api/snapshots/done-scan/summary?from=200&to=100",
+        "/api/snapshots/done-scan/summary?author_scope=wat",
+        "/api/snapshots/done-scan/summary?reaction_kind=wat",
+        "/api/snapshots/done-scan/emojis?kind=wat",
+        "/api/snapshots/done-scan/timeseries?granularity=wat",
+        "/api/snapshots/done-scan/emojis?channels=not-a-channel",
+    ] {
+        let resp = env.get(uri, &admin).await;
+        assert_eq!(resp.status, StatusCode::UNPROCESSABLE_ENTITY, "GET {uri}: {}", resp.body);
+        assert_eq!(resp.json["error"]["code"], "validation_error");
+    }
+    let missing_key = env
+        .get("/api/snapshots/done-scan/emojis/detail?kind=messages", &admin)
+        .await;
+    assert_eq!(missing_key.status, StatusCode::UNPROCESSABLE_ENTITY);
+}

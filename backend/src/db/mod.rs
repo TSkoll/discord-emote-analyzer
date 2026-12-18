@@ -29,6 +29,15 @@ fn ensure_sqlite_parent(database_url: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+async fn connect_with_options(options: SqliteConnectOptions) -> anyhow::Result<SqlitePool> {
+    let pool = SqlitePoolOptions::new()
+        .max_connections(8)
+        .connect_with(options)
+        .await?;
+    migrate(&pool).await?;
+    Ok(pool)
+}
+
 pub async fn connect(database_url: &str) -> anyhow::Result<SqlitePool> {
     ensure_sqlite_parent(database_url)?;
 
@@ -39,13 +48,26 @@ pub async fn connect(database_url: &str) -> anyhow::Result<SqlitePool> {
         .synchronous(SqliteSynchronous::Normal)
         .busy_timeout(Duration::from_secs(10));
 
-    let pool = SqlitePoolOptions::new()
-        .max_connections(8)
-        .connect_with(options)
-        .await?;
+    connect_with_options(options).await
+}
 
-    migrate(&pool).await?;
-    Ok(pool)
+/// Connect to a database file directly. Used by tests and available for tooling that
+/// already has a filesystem path rather than a SQLite URL.
+pub async fn connect_file(path: &std::path::Path) -> anyhow::Result<SqlitePool> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
+    let options = SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(true)
+        .foreign_keys(true)
+        .journal_mode(SqliteJournalMode::Wal)
+        .synchronous(SqliteSynchronous::Normal)
+        .busy_timeout(Duration::from_secs(10));
+
+    connect_with_options(options).await
 }
 
 pub async fn migrate(pool: &SqlitePool) -> anyhow::Result<()> {
