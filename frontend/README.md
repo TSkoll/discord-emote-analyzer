@@ -40,7 +40,8 @@ every permission and returns 401/403/404 as appropriate.
 
 ### Dashboard details
 
-- **Global filters** (`FiltersBar`): local date range (from 00:00:00.000 to
+- **Global filters** (`FiltersBar`): all pages use the full viewport width on desktop with
+  token-driven side padding (no max-width container). Local date range (from 00:00:00.000 to
   23:59:59.999 converted to epoch ms), searchable channel multi-select popover
   (default all → `channels` param omitted; subset → comma-separated IDs; empty
   selection cannot be applied), emoji source (`all` / `server` / `external` /

@@ -309,7 +309,7 @@ function DashboardContent({ snapshotId }: { snapshotId: string }) {
 export function DashboardPage() {
   const { snapshotId = "" } = useParams();
   return (
-    <AppPage wide>
+    <AppPage>
       <DashboardContent key={snapshotId} snapshotId={snapshotId} />
     </AppPage>
   );

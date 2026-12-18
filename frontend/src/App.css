@@ -18,14 +18,10 @@
   flex-direction: column;
   gap: 18px;
   width: 100%;
-  max-width: 1180px;
-  margin: 0 auto;
+  max-width: none;
+  margin: 0;
   padding: clamp(16px, 3vw, 28px) clamp(12px, 3.2vw, 32px) 30px;
   box-sizing: border-box;
-}
-
-.dea-app.dea-app-wide {
-  max-width: 1360px;
 }
 
 .eu-shell[data-fui] .dea-app {

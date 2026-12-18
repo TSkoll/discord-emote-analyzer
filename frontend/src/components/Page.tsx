@@ -1,16 +1,10 @@
 import type { ReactNode } from "react";
 import { AppHeader } from "./AppHeader";
 
-/** Standard authenticated page frame: max-width column, header, main, footer. */
-export function AppPage({
-  children,
-  wide = false,
-}: {
-  children: ReactNode;
-  wide?: boolean;
-}) {
+/** Standard authenticated page frame: full-width column, header, main, footer. */
+export function AppPage({ children }: { children: ReactNode }) {
   return (
-    <div className={wide ? "dea-app dea-app-wide" : "dea-app"}>
+    <div className="dea-app">
       <AppHeader />
       <main className="dea-main">{children}</main>
       <footer className="dea-footer">
