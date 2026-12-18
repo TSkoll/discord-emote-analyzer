@@ -1,0 +1,69 @@
+pub mod analytics;
+pub mod api;
+pub mod auth;
+pub mod config;
+pub mod db;
+pub mod discord;
+pub mod emoji;
+pub mod error;
+pub mod models;
+pub mod scanner;
+pub mod state;
+
+use std::path::PathBuf;
+
+use axum::http::{header, HeaderValue, StatusCode};
+use axum::routing::get;
+use axum::Router;
+use tower_http::services::{ServeDir, ServeFile};
+use tower_http::set_header::SetResponseHeaderLayer;
+use tower_http::trace::TraceLayer;
+
+use crate::state::AppState;
+
+async fn frontend_not_built() -> (StatusCode, &'static str) {
+    (
+        StatusCode::NOT_FOUND,
+        "Frontend build not found. Run `pnpm build` in frontend/ or use the Vite dev server.",
+    )
+}
+
+async fn health() -> &'static str {
+    "ok"
+}
+
+/// Build the complete Axum application: `/api/*` routes, optional SPA static serving, and
+/// defensive security headers.
+pub fn build_app(state: AppState, frontend_dir: Option<PathBuf>) -> Router {
+    let api = api::api_router().with_state(state);
+
+    let mut app = Router::new()
+        .route("/api/health", get(health))
+        .nest("/api", api);
+
+    if let Some(dir) = frontend_dir {
+        let index = dir.join("index.html");
+        if dir.is_dir() && index.is_file() {
+            let serve = ServeDir::new(&dir).not_found_service(ServeFile::new(&index));
+            app = app.fallback_service(serve);
+        } else {
+            app = app.fallback(frontend_not_built);
+        }
+    } else {
+        app = app.fallback(frontend_not_built);
+    }
+
+    app.layer(TraceLayer::new_for_http())
+        .layer(SetResponseHeaderLayer::if_not_present(
+            header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        ))
+        .layer(SetResponseHeaderLayer::if_not_present(
+            header::X_FRAME_OPTIONS,
+            HeaderValue::from_static("DENY"),
+        ))
+        .layer(SetResponseHeaderLayer::if_not_present(
+            header::REFERRER_POLICY,
+            HeaderValue::from_static("same-origin"),
+        ))
+}
