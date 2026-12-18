@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.sqlite3 binary
+*.sqlite3-shm binary
+*.sqlite3-wal binary

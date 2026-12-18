@@ -1,0 +1,121 @@
+# HTTP API
+
+All routes are served under `/api`. JSON errors use:
+
+```json
+{ "error": { "code": "forbidden", "message": "Admin access is required for this action." } }
+```
+
+Authentication uses an opaque `eva_session` cookie (HttpOnly, SameSite=Lax, Secure when served over HTTPS). Mutating routes (`POST`, `DELETE`) require an `x-csrf-token` header matching the `csrf_token` returned by `GET /api/auth/me`. When an `Origin` header is present it must match `APP_BASE_URL`.
+
+## Access model
+
+- **Allowlisted admin** — Discord user ID listed in `ADMIN_USER_IDS`. Can manage scans for every guild the bot is installed in and read every completed snapshot. Does not need to be a guild member.
+- **Viewer** — any other authenticated user who is a current member of a guild (verified from the Discord `guilds` OAuth scope and refreshed periodically). Can read **completed** snapshots of that guild only.
+- Discord server-owner or Administrator permissions do not grant app admin access unless the user ID is allowlisted.
+- Incomplete scans and admin routes are never exposed to viewers. Non-member snapshot reads return `404`.
+
+## Authentication
+
+| Method & path | Description |
+|---|---|
+| `GET /api/auth/login` | Redirects to Discord OAuth2 (`identify guilds`, Authorization Code + PKCE). |
+| `GET /api/auth/callback` | OAuth redirect target. Validates `state` and `iss`, exchanges the code, creates a session, redirects to `/` (or `/login?error=...`). |
+| `GET /api/auth/me` | `200` `{ user: { id, username, global_name, avatar }, is_admin, csrf_token, session_expires_at }` or `401`. |
+| `POST /api/auth/logout` | CSRF-protected. Revokes the Discord token, deletes the session, clears the cookie. |
+
+OAuth errors redirected to `/login?error=...`: `server_config`, `access_denied`, `invalid_state`, `oauth_failed`, `missing_scope`.
+
+## Guilds
+
+| Method & path | Access | Description |
+|---|---|---|
+| `GET /api/guilds` | Authenticated | `{ guilds: [{ id, name, icon, role: "admin" \| "viewer", snapshot_count, latest_snapshot_id, active_scan_id }] }`. |
+| `GET /api/guilds/{guildId}/scan-setup` | Admin | Preflight: guild, accessible message-bearing channels, inventory counts and warnings. |
+
+## Scans (admin only)
+
+| Method & path | Description |
+|---|---|
+| `POST /api/guilds/{guildId}/scans` | Creates and starts a scan. Body: `{ date_from?: number, date_to?: number, include_threads?: boolean, channel_ids?: string[] }`. All timestamps are epoch milliseconds; dates are inclusive. Returns `201 ScanDetailResponse`. One active scan is allowed at a time (`409` otherwise). |
+| `GET /api/scans` | `{ scans: ScanSummary[] }`, newest first. |
+| `GET /api/scans/{scanId}` | `ScanDetailResponse` including live progress, channel states and warnings. Poll while `queued`/`running`. |
+| `POST /api/scans/{scanId}/cancel` | Requests cancellation of a queued/running scan. The status becomes `cancelled` once workers stop. |
+| `POST /api/scans/{scanId}/resume` | Resumes an `interrupted` (backend restart) or `cancelled` scan from per-channel cursors. |
+| `DELETE /api/scans/{scanId}` | Deletes a terminal scan/snapshot and all facts. Active scans must be cancelled first (`409`). |
+
+`ScanSummary`:
+
+```json
+{
+  "id": "uuid",
+  "guild_id": "snowflake",
+  "guild_name": "Server",
+  "guild_icon": null,
+  "status": "queued | running | completed | failed | cancelled | interrupted",
+  "created_at": 0,
+  "started_at": null,
+  "finished_at": null,
+  "cutoff_at": 0,
+  "date_from": null,
+  "date_to": null,
+  "include_threads": true,
+  "channel_ids": null,
+  "created_by": { "id": "user-id", "username": "name", "global_name": null, "avatar": null },
+  "error": null,
+  "progress": {
+    "channels_total": 0,
+    "channels_done": 0,
+    "channels_skipped": 0,
+    "channels_failed": 0,
+    "channels_remaining": 0,
+    "messages_scanned": 0,
+    "messages_included": 0,
+    "emoji_occurrences": 0,
+    "reaction_adds": 0,
+    "stickers_sent": 0
+  }
+}
+```
+
+`ScanDetailResponse` adds:
+
+- `channels: [{ channel_id, name, kind, parent_id, parent_name, is_thread, status, skip_reason, messages_scanned, messages_included, error }]`
+- `warnings: [{ channel_id, code, message, created_at }]`
+
+## Snapshots (read-only)
+
+Snapshots are **completed** scans. Admins and current guild members can read them; all other users receive `404`.
+
+- `GET /api/snapshots` → `{ snapshots: SnapshotListItem[] }`
+- `GET /api/snapshots/{id}/summary` → snapshot metadata, coverage, available filters, totals
+- `GET /api/snapshots/{id}/timeseries` → `{ granularity, points: [{ bucket_start, message_emoji, reaction, sticker }] }`
+- `GET /api/snapshots/{id}/emojis` → message or reaction emoji leaderboard
+- `GET /api/snapshots/{id}/emojis/detail` → detail for one emoji
+- `GET /api/snapshots/{id}/stickers` and `/stickers/detail`
+- `GET /api/snapshots/{id}/members` → member leaderboard
+- `GET /api/snapshots/{id}/channels` → channel breakdown
+- `GET /api/snapshots/{id}/inventory` → server emoji/sticker inventory with usage counts (unused first)
+
+### Shared filter parameters
+
+| Parameter | Values | Notes |
+|---|---|---|
+| `from`, `to` | epoch ms | Inclusive `message_ts` bounds. |
+| `channels` | comma-separated snowflakes | Restricts to selected scanned channels. |
+| `author_scope` | `members` (default), `all` | `members` excludes bot and webhook authors/reactors. |
+| `reaction_kind` | `all` (default), `normal`, `super` | Restricts reaction facts; applies to summary, reaction leaderboards, members, channels and inventory. |
+| `q` | string | Case-insensitive search on names/keys. |
+| `sort`, `limit`, `offset` | strings/numbers | Endpoint-specific; `limit` max 200, default 50. |
+
+### Notes on semantics
+
+- **Message emojis** count occurrences in message `content` only. Embeds, components, polls, and forwarded-message snapshots are excluded.
+- **Reactions** are attributed to every reactor (normal and super reactions are fetched separately). `reaction_adds` counts reactor entries; a member appearing in both normal and super lists for one message/emoji is stored separately by reaction type.
+- **Reaction timing** uses the reacted-to message timestamp (`message_ts`), because Discord's REST API does not expose reaction creation times.
+- **Stickers** count sticker items on included messages.
+- **UTC buckets**: timeseries days, weeks (Monday start), and months are grouped in UTC and zero-filled between the first and last non-empty bucket. Day buckets start at `bucket_start = floor(message_ts / 86400000) * 86400000`.
+- **Share denominators**: leaderboard `scope_count` is the total metric count for the active filters before search (`q`); `total` is the number of rows after search and before pagination.
+- **Snapshot boundary**: `cutoff_at` is fixed at scan start. Messages newer than `cutoff_at` (or `date_to`, whichever is earlier) are skipped. Edited messages reflect their content at scan time; deleted messages/reactions are absent.
+- **Channels**: only channels the bot can view are returned by Discord; channels without Read Message History (or Connect for voice/stage text) are skipped and reported in channel rows and warnings. Active threads and archived public threads are included when `include_threads` is enabled. Archived private threads are not scanned.
+- No raw message text is stored. Facts retain message IDs, channel/author IDs, timestamps, emoji/sticker keys, counts and reaction reactor IDs plus display metadata.
