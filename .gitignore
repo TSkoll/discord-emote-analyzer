@@ -1,0 +1,26 @@
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Rust
+/backend/target/
+**/*.rs.bk
+
+# Node
+node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+
+# Runtime data
+/data/
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
