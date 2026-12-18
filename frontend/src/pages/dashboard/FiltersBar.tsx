@@ -7,6 +7,7 @@ import {
   PopoverTrigger,
 } from "@ui-sdk/react/popover";
 import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
+import { EvaSelect, type SelectOption } from "@/components/EvaSelect";
 import { SearchInput } from "@/components/SearchInput";
 import type { AvailableFilters, FilterChannel } from "@/lib/api";
 import {
@@ -14,7 +15,15 @@ import {
   countActiveFilters,
   isDefaultFilters,
   type DashboardFilters,
+  type EmojiSourceFilter,
 } from "@/lib/format";
+
+const SOURCE_OPTIONS: SelectOption[] = [
+  { value: "all", label: "ALL SOURCES" },
+  { value: "server", label: "SERVER" },
+  { value: "external", label: "EXTERNAL" },
+  { value: "unicode", label: "UNICODE" },
+];
 
 interface ChannelFilterPopoverProps {
   channels: FilterChannel[];
@@ -228,6 +237,14 @@ export function FiltersBar({
       aria: "Remove channel filter",
     });
   }
+  if (filters.emojiSource !== "all") {
+    chips.push({
+      key: "source",
+      label: `SOURCE: ${filters.emojiSource.toUpperCase()}`,
+      remove: () => onChange({ ...filters, emojiSource: "all" }),
+      aria: "Remove emoji source filter",
+    });
+  }
   if (filters.authorScope === "all") {
     chips.push({
       key: "authors",
@@ -311,6 +328,27 @@ export function FiltersBar({
           />
         </div>
         <div className="dea-filter-field">
+          <span className="eu-field-label" aria-hidden="true">
+            SOURCE
+          </span>
+          <EvaSelect
+            value={filters.emojiSource}
+            onChange={(value) => {
+              if (
+                value === "all" ||
+                value === "server" ||
+                value === "external" ||
+                value === "unicode"
+              ) {
+                onChange({ ...filters, emojiSource: value as EmojiSourceFilter });
+              }
+            }}
+            options={SOURCE_OPTIONS}
+            ariaLabel="Filter by emoji and sticker source"
+            className="dea-filter-select"
+          />
+        </div>
+        <div className="dea-filter-field">
           <span className="eu-field-label" id="dea-author-scope-label">
             AUTHOR SCOPE
           </span>
@@ -366,15 +404,17 @@ export function FiltersBar({
       ) : null}
 
       <p className="dea-filter-help">
-        MEMBERS excludes bots and webhooks (default). REACTION KIND applies to reaction totals,
-        emoji reaction leaderboards, member and channel breakdowns, and inventory reaction counts.
-        Dates use your local timezone: from 00:00:00.000 to 23:59:59.999, inclusive.
+        SOURCE filters message and reaction emoji by origin (Server, External or Unicode) and
+        stickers by Server vs. External; the Inventory tab always lists server-owned assets. MEMBERS
+        excludes bots and webhooks. REACTION KIND applies to reaction totals, leaderboards, members,
+        channels and inventory reaction counts. Dates use your local timezone, inclusive from
+        00:00:00.000 to 23:59:59.999.
       </p>
 
       <div className="dea-filter-chips" aria-label="Active filters">
         {chips.length === 0 ? (
           <span className="dea-chip dea-chip-static">
-            DEFAULT SCOPE · humans only · all reactions · all channels · all dates
+            DEFAULT SCOPE · all sources · humans only · all reactions · all channels · all dates
           </span>
         ) : (
           chips.map((chip) => (

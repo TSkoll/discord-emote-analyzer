@@ -102,7 +102,6 @@ export function LoginPage() {
         <span>
           <strong className="dea-footer-mark">DISCORD EMOTE ANALYZER</strong> // SECURE ACCESS
         </span>
-        <span>REACT 19 · VITE · TYPESCRIPT · EVA-UI (MIT)</span>
       </footer>
     </div>
   );

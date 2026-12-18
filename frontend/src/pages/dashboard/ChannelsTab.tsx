@@ -12,7 +12,7 @@ import { useDebouncedValue } from "@/lib/hooks";
 const PAGE_SIZES = [25, 50, 100, 200];
 
 const SORT_OPTIONS: SelectOption[] = [
-  { value: "total_actions", label: "Total actions" },
+  { value: "total_actions", label: "Total emotes" },
   { value: "emoji", label: "Emoji occurrences" },
   { value: "reactions", label: "Reactions" },
   { value: "stickers", label: "Stickers" },
@@ -125,7 +125,7 @@ export function ChannelsTab({
                 <tr>
                   <th scope="col">#</th>
                   <th scope="col">Channel</th>
-                  <th scope="col">Total actions</th>
+                  <th scope="col">Total emotes</th>
                   <th scope="col">Emoji occurrences</th>
                   <th scope="col">Reactions</th>
                   <th scope="col">Stickers</th>

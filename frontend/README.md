@@ -43,11 +43,13 @@ every permission and returns 401/403/404 as appropriate.
 - **Global filters** (`FiltersBar`): local date range (from 00:00:00.000 to
   23:59:59.999 converted to epoch ms), searchable channel multi-select popover
   (default all → `channels` param omitted; subset → comma-separated IDs; empty
-  selection cannot be applied), author scope (`members` default hides bots and
-  webhooks; `all` includes them) and reaction kind (`all` / `normal` / `super`,
-  applied to reactions everywhere). Active filter chips are removable; **RESET
-  FILTERS** restores defaults. Inverted dates block tab queries with a notice
-  while the header stays loaded.
+  selection cannot be applied), emoji source (`all` / `server` / `external` /
+  `unicode`), author scope (`members` default hides bots and webhooks; `all`
+  includes them) and reaction kind (`all` / `normal` / `super`, applied to
+  reactions everywhere). All filter controls share a 40 px height and align on
+  one row at desktop widths (wrapping to 3 / 2 / 1 columns responsively). Active
+  filter chips are removable; **RESET FILTERS** restores defaults. Inverted dates
+  block tab queries with a notice while the header stays loaded.
 - Every tab query key includes the snapshot ID and the derived filter string, so
   search/sort/pagination/date/channel/author/reaction changes refetch with the
   current filters. Filters reset when switching snapshots; the active tab is
@@ -64,7 +66,10 @@ every permission and returns 401/403/404 as appropriate.
   channels from `/emojis/detail` and `/stickers/detail`.
 - **Inventory**: server-owned emoji and sticker tables with usage counts,
   `UNUSED` emphasis, and a **SHOW UNUSED ONLY** switch. Counts respect the
-  active filters and snapshot coverage.
+  active date, channel, author scope and reaction kind filters (and the snapshot
+  coverage), and intentionally ignore the emoji source filter because every row
+  is server-owned. The switch uses app-level CSS to keep its thumb inside the
+  track in all themes and states.
 - **Semantics surfaced in the UI**: reactions are bucketed by the reacted-to
   message's date (Discord's REST API exposes no reaction timestamps); analytics
   buckets are UTC days, weeks (Monday start) and months; shares use the filtered

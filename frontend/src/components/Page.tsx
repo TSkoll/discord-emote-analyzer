@@ -17,7 +17,6 @@ export function AppPage({
         <span>
           <strong className="dea-footer-mark">DISCORD EMOTE ANALYZER</strong> // SNAPSHOT ANALYTICS
         </span>
-        <span>REACT 19 · VITE · TYPESCRIPT · EVA-UI (MIT)</span>
       </footer>
     </div>
   );

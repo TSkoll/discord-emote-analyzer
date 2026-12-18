@@ -26,6 +26,7 @@ describe("appendFilterParams", () => {
       from: 100,
       to: 200,
       channels: ["1", "2"],
+      emoji_source: "external",
       author_scope: "all",
       reaction_kind: "super",
     });
@@ -33,11 +34,12 @@ describe("appendFilterParams", () => {
     expect(params.get("from")).toBe("100");
     expect(params.get("to")).toBe("200");
     expect(params.get("channels")).toBe("1,2");
+    expect(params.get("emoji_source")).toBe("external");
     expect(params.get("author_scope")).toBe("all");
     expect(params.get("reaction_kind")).toBe("super");
   });
 
-  it("omits default author scope, all reactions and empty channels", () => {
+  it("omits default author scope, all reactions, unset source and empty channels", () => {
     const params = appendFilterParams(new URLSearchParams(), {
       author_scope: "members",
       reaction_kind: "all",

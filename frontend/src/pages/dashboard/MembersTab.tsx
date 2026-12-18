@@ -13,7 +13,7 @@ import { useDebouncedValue } from "@/lib/hooks";
 const PAGE_SIZES = [10, 25, 50, 100];
 
 const SORT_OPTIONS: SelectOption[] = [
-  { value: "total_actions", label: "Total actions" },
+  { value: "total_actions", label: "Total emotes" },
   { value: "emoji", label: "Emoji occurrences" },
   { value: "reactions", label: "Reactions given" },
   { value: "stickers", label: "Stickers sent" },
@@ -63,7 +63,7 @@ export function MembersTab({
   return (
     <div className="dea-tab-body">
       <p className="dea-tab-note" id={noteId}>
-        Members ranked by total actions (message emoji occurrences + reaction adds + sticker sends).
+        Members ranked by total emotes (message emoji occurrences + reaction adds + sticker sends).
         Bots and webhooks stay hidden unless Author scope includes them, and reaction adds respect
         the active reaction kind filter.
       </p>
@@ -125,7 +125,7 @@ export function MembersTab({
                 <tr>
                   <th scope="col">#</th>
                   <th scope="col">Member</th>
-                  <th scope="col">Total actions</th>
+                  <th scope="col">Total emotes</th>
                   <th scope="col">Emoji occurrences</th>
                   <th scope="col">Reactions given</th>
                   <th scope="col">Stickers sent</th>

@@ -53,7 +53,6 @@ function BootFrame({ children }: { children: ReactNode }) {
         <span>
           <strong className="dea-footer-mark">DISCORD EMOTE ANALYZER</strong> // SYSTEM BOOT
         </span>
-        <span>REACT 19 · VITE · TYPESCRIPT · EVA-UI (MIT)</span>
       </footer>
     </div>
   );

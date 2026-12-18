@@ -495,6 +495,7 @@ export interface AnalyticsFilterParams {
   from?: number;
   to?: number;
   channels?: string[];
+  emoji_source?: "server" | "external" | "unicode";
   author_scope?: "members" | "all";
   reaction_kind?: "all" | "normal" | "super";
 }
@@ -642,6 +643,9 @@ export function appendFilterParams(
   if (filters.to !== undefined) search.set("to", String(filters.to));
   if (filters.channels && filters.channels.length > 0) {
     search.set("channels", filters.channels.join(","));
+  }
+  if (filters.emoji_source) {
+    search.set("emoji_source", filters.emoji_source);
   }
   if (filters.author_scope && filters.author_scope !== "members") {
     search.set("author_scope", filters.author_scope);

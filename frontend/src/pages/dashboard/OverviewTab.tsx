@@ -205,7 +205,7 @@ export function OverviewTab({
     <div className="dea-tab-body dea-overview">
       <section aria-label="Snapshot totals" className="dea-stat-grid dea-kpi-grid">
         <EvaStatTile
-          label="TOTAL ACTIONS"
+          label="TOTAL EMOTES"
           labelJp="合計"
           value={formatNumber(totals.total_actions)}
           caption="Message emoji + reactions + stickers"

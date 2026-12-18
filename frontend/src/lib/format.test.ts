@@ -76,12 +76,13 @@ describe("dashboard filters", () => {
     expect(countActiveFilters(DEFAULT_FILTERS)).toBe(0);
   });
 
-  it("converts dates, channels, author scope and reaction kind", () => {
+  it("converts dates, channels, source, author scope and reaction kind", () => {
     const api = toApiFilters(
       filter({
         fromDate: "2026-03-01",
         toDate: "2026-03-07",
         channelIds: ["222", "111"],
+        emojiSource: "server",
         authorScope: "all",
         reactionKind: "super",
       }),
@@ -90,20 +91,31 @@ describe("dashboard filters", () => {
       from: new Date(2026, 2, 1, 0, 0, 0, 0).getTime(),
       to: new Date(2026, 2, 7, 23, 59, 59, 999).getTime(),
       channels: ["222", "111"],
+      emoji_source: "server",
       author_scope: "all",
       reaction_kind: "super",
     });
     expect(filtersKey(api)).toBe(
-      `from=${api.from}&to=${api.to}&channels=222%2C111&author_scope=all&reaction_kind=super`,
+      `from=${api.from}&to=${api.to}&channels=222%2C111&emoji_source=server&author_scope=all&reaction_kind=super`,
     );
   });
 
   it("omits default values and empty channel selections", () => {
     expect(toApiFilters(filter({ channelIds: [] }))).toEqual({});
-    expect(toApiFilters(filter({ authorScope: "members", reactionKind: "all" }))).toEqual({});
+    expect(
+      toApiFilters(
+        filter({ emojiSource: "all", authorScope: "members", reactionKind: "all" }),
+      ),
+    ).toEqual({});
     expect(toApiFilters(filter({ fromDate: "2026-03-01" }))).toEqual({
       from: new Date(2026, 2, 1, 0, 0, 0, 0).getTime(),
     });
+  });
+
+  it("converts each non-default emoji source", () => {
+    expect(toApiFilters(filter({ emojiSource: "server" }))).toEqual({ emoji_source: "server" });
+    expect(toApiFilters(filter({ emojiSource: "external" }))).toEqual({ emoji_source: "external" });
+    expect(toApiFilters(filter({ emojiSource: "unicode" }))).toEqual({ emoji_source: "unicode" });
   });
 
   it("omits invalid date strings", () => {
@@ -118,13 +130,15 @@ describe("dashboard filters", () => {
         filter({
           fromDate: "2026-03-01",
           channelIds: ["1"],
+          emojiSource: "unicode",
           authorScope: "all",
           reactionKind: "normal",
         }),
       ),
-    ).toBe(4);
+    ).toBe(5);
     expect(countActiveFilters(filter({ toDate: "2026-03-01" }))).toBe(1);
     expect(countActiveFilters(filter({ channelIds: [] }))).toBe(1);
+    expect(countActiveFilters(filter({ emojiSource: "external" }))).toBe(1);
   });
 
   it("validates the date range", () => {

@@ -12,6 +12,7 @@
   --dea-accent: var(--eu-accent);
   --dea-ink: var(--eu-ink);
   --dea-muted: var(--eu-muted);
+  --dea-control-h: 40px;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -257,7 +258,7 @@ ul.dea-inline-error {
   margin-top: auto;
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 6px 18px;
   padding-top: 14px;
   border-top: 1px solid var(--dea-line-soft);
@@ -1183,17 +1184,28 @@ span.dea-guild-icon {
 
 .dea-results-count {
   margin-left: auto;
-  padding-bottom: 8px;
+  padding-bottom: 12px;
   font: 400 11px/1.4 var(--eva-mono), monospace;
   color: var(--dea-muted);
 }
 
 .dea-search-group {
   width: 100%;
+  height: var(--dea-control-h);
+  align-items: stretch;
 }
 
 .dea-search-input {
   min-width: 0;
+  height: 100%;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.dea-search-group .eu-input-clear {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
 }
 
 .dea-search-input::-webkit-search-cancel-button {
@@ -1236,9 +1248,18 @@ span.dea-guild-icon {
   font-size: 12px;
 }
 
-.dea-filter-field .eu-input,
+/* Search, sort and page-size selects in data toolbars share one control height. */
+.dea-table-controls .dea-select .eu-select-trigger {
+  height: var(--dea-control-h);
+  padding-top: 0;
+  padding-bottom: 0;
+  align-items: center;
+}
+
 .dea-date-grid .eu-input {
-  min-height: 38px;
+  height: var(--dea-control-h);
+  padding-top: 0;
+  padding-bottom: 0;
 }
 
 /* ---- Pagination ---------------------------------------------------------- */
@@ -1533,10 +1554,8 @@ span.dea-guild-icon {
 
 .dea-filter-grid {
   display: grid;
-  grid-template-columns:
-    minmax(140px, 0.7fr) minmax(140px, 0.7fr) minmax(190px, 1.1fr)
-    minmax(220px, 1.2fr) minmax(200px, 1.1fr);
-  gap: 12px 14px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
   align-items: end;
 }
 
@@ -1547,27 +1566,68 @@ span.dea-guild-icon {
   min-width: 0;
 }
 
+.dea-filter-field .eu-field-label {
+  display: block;
+  min-height: 14px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.dea-filter-field .eu-input,
+.dea-filter-field .eu-select-trigger,
+.dea-filter-field .dea-filter-trigger,
+.dea-filter-field .dea-filter-seg {
+  height: var(--dea-control-h);
+  min-height: var(--dea-control-h);
+}
+
+.dea-filter-field .eu-input,
+.dea-filter-field .eu-select-trigger {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.dea-filter-field .eu-select-trigger {
+  align-items: center;
+}
+
+.dea-filter-field .dea-filter-select {
+  width: 100%;
+}
+
 .dea-filter-seg {
-  width: fit-content;
+  width: 100%;
   max-width: 100%;
+  flex-wrap: nowrap;
+  align-items: stretch;
 }
 
 .dea-filter-seg .eu-seg-item {
-  padding: 7px 9px;
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 0 8px;
   font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .eu-shell .eu-btn.dea-filter-trigger {
   width: 100%;
   justify-content: space-between;
   gap: 8px;
-  min-height: 38px;
-  padding: 8px 10px;
+  height: var(--dea-control-h);
+  min-height: var(--dea-control-h);
+  padding: 0 10px;
+  border-width: 1.5px;
   text-align: left;
 }
 
 .eu-shell[data-fui] .eu-btn.dea-filter-trigger {
-  min-height: 40px;
+  height: var(--dea-control-h);
+  min-height: var(--dea-control-h);
   padding: 0 12px;
 }
 
@@ -2067,8 +2127,49 @@ button.dea-chip:hover {
 .dea-toggle-inline {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   cursor: pointer;
+}
+
+/* EVA Switch: keep the thumb inside the border-box track in every theme and state. */
+.dea-app .eu-switch {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  width: 46px;
+  height: 26px;
+  padding: 2px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--eu-accent);
+  background: var(--eu-bg);
+  overflow: hidden;
+}
+
+.dea-app .eu-switch[data-checked],
+.dea-app .eu-switch[aria-checked="true"],
+.dea-app .eu-switch:has(.eu-switch-thumb[data-checked]) {
+  border-color: var(--eu-mint);
+  background: color-mix(in srgb, var(--eu-mint) 22%, transparent);
+}
+
+.dea-app .eu-switch-thumb {
+  display: block;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  background: var(--eu-accent);
+  transform: translateX(0);
+  transition:
+    transform 120ms var(--eu-ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+    background-color 120ms var(--eu-ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+.dea-app .eu-switch[data-checked] .eu-switch-thumb,
+.dea-app .eu-switch[aria-checked="true"] .eu-switch-thumb,
+.dea-app .eu-switch-thumb[data-checked],
+.dea-app .eu-switch-thumb[aria-checked="true"] {
+  transform: translateX(21px);
+  background: var(--eu-mint);
 }
 
 /* ---- Modern / Mono (data-fui) adjustments ------------------------------- */
@@ -2107,13 +2208,9 @@ button.dea-chip:hover {
 
 /* ---- Responsive ---------------------------------------------------------- */
 
-@media (max-width: 1120px) {
+@media (max-width: 1180px) {
   .dea-filter-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .dea-filter-field:last-child {
-    grid-column: 1 / -1;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -2157,6 +2254,10 @@ button.dea-chip:hover {
   .dea-coll-stat {
     white-space: nowrap;
   }
+
+  .dea-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 640px) {
@@ -2178,10 +2279,6 @@ button.dea-chip:hover {
 
   .dea-filter-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .dea-filter-field:last-child {
-    grid-column: auto;
   }
 
   .dea-results-count {

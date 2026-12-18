@@ -45,9 +45,10 @@ export function InventoryTab({
     <div className="dea-tab-body">
       <p className="dea-tab-note">
         Server-owned assets only: emoji and stickers that belong to this server's inventory. Usage
-        counts respect the active filters (date range, channels, author scope and reaction kind) and
-        only include activity the snapshot covered, so an asset can show as unused simply because
-        it was used outside the current filter scope.
+        counts respect the active date, channel, author scope and reaction kind filters, and only
+        include activity the snapshot covered, so an asset can show as unused simply because it was
+        used outside the current filter scope. The emoji source filter does not apply here because
+        this list is always server-owned.
       </p>
 
       <div className="dea-table-controls dea-inventory-toolbar">

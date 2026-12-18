@@ -289,6 +289,8 @@ export function sourceLabel(source: string): string {
 // Dashboard filters
 // ---------------------------------------------------------------------------
 
+export type EmojiSourceFilter = "all" | "server" | "external" | "unicode";
+
 export interface DashboardFilters {
   /** Local calendar date (YYYY-MM-DD) or "". Start-of-day is inclusive. */
   fromDate: string;
@@ -296,6 +298,7 @@ export interface DashboardFilters {
   toDate: string;
   /** null = all available channels (param omitted); otherwise explicit channel IDs. */
   channelIds: string[] | null;
+  emojiSource: EmojiSourceFilter;
   authorScope: "members" | "all";
   reactionKind: "all" | "normal" | "super";
 }
@@ -304,6 +307,7 @@ export const DEFAULT_FILTERS: DashboardFilters = {
   fromDate: "",
   toDate: "",
   channelIds: null,
+  emojiSource: "all",
   authorScope: "members",
   reactionKind: "all",
 };
@@ -363,6 +367,7 @@ export function toApiFilters(filters: DashboardFilters): AnalyticsFilterParams {
   if (filters.channelIds !== null && filters.channelIds.length > 0) {
     api.channels = [...filters.channelIds];
   }
+  if (filters.emojiSource !== "all") api.emoji_source = filters.emojiSource;
   if (filters.authorScope === "all") api.author_scope = "all";
   if (filters.reactionKind !== "all") api.reaction_kind = filters.reactionKind;
   return api;
@@ -378,6 +383,7 @@ export function countActiveFilters(filters: DashboardFilters): number {
   let count = 0;
   if (filters.fromDate.trim() || filters.toDate.trim()) count += 1;
   if (filters.channelIds !== null) count += 1;
+  if (filters.emojiSource !== "all") count += 1;
   if (filters.authorScope === "all") count += 1;
   if (filters.reactionKind !== "all") count += 1;
   return count;
