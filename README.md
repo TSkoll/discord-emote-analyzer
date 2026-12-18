@@ -13,7 +13,7 @@ See [`docs/API.md`](docs/API.md) for the full HTTP API contract and metric seman
 - **Full attribution:** counts emoji in message content (custom, animated, external, and Unicode), reactions with **every reactor** (normal and super reactions), and stickers.
 - **Server-wide scope:** scans all accessible message-bearing channels — text, announcement, forum/media threads, active threads, archived public threads, and voice/stage text chat where the bot has access — with optional channel selection, date range, and thread toggle.
 - **Live progress:** admins watch per-channel progress, warnings, and counters while a scan runs; active scans can be cancelled and interrupted/cancelled scans resumed from per-channel cursors.
-- **Dashboard:** overview KPIs (including **Total emotes**) and time series, message emoji and reaction leaderboards, sticker and member leaderboards, channel breakdown, per-entity detail charts, unused server emoji/sticker inventory, and filters for dates, channels, emoji source (server/external/Unicode), members vs. everyone, and normal vs. super reactions.
+- **Dashboard:** overview KPIs (including **Total emotes**, **Messages sent** and **Emotes / message**) and time series, with message volume charted against emote activity for context; message emoji and reaction leaderboards, sticker and member leaderboards, channel breakdown, per-entity detail charts, unused server emoji/sticker inventory, and filters for dates, channels, emoji source (server/external/Unicode), members vs. everyone, and normal vs. super reactions.
 - **Access control:** Discord OAuth2 sign-in. Only operator-allowlisted Discord user IDs can start/cancel/resume/delete scans. Other authenticated users who are members of a scanned server get read-only access to that server's completed snapshots only.
 - **Privacy by design:** message text is parsed in memory and never stored. Only IDs, timestamps, emoji/sticker keys, counts, reactor IDs and display metadata are persisted.
 - **Resilient scanning:** Discord rate-limit headers and 429/5xx responses are handled with backoff, per-bucket pacing, bounded channel concurrency, and atomic per-message checkpoints.
@@ -159,6 +159,7 @@ Deployment notes:
 - **Unicode normalization:** variation selectors (`U+FE0F`) are ignored for identity so `❤` and `❤️` count as the same emoji. Skin-tone modifiers, ZWJ sequences, flags and keycaps remain part of the emoji (for example, `👍🏽` is distinct from `👍`).
 - **Reactions:** every reactor is attributed. `reaction_kind=all|normal|super` filters the reactor facts; normal and super reactions are stored separately and totals are derived from fetched reactors. Aggregate Discord reaction counts are stored alongside for reference.
 - **Reaction timing:** Discord's REST API does not expose when a reaction was added. All reaction statistics are bucketed by the **reacted-to message's timestamp**. The dashboard notes this.
+- **Messages:** every included message is recorded in `scan_messages` (IDs, channel, author, timestamp — never content), including plain messages with no emote activity. This drives the `Messages sent` KPI, `Emotes / message`, the `Messages vs Emotes` line chart, and the `Messages sent` columns and sorting in the Members and Channels tables. Message counts respect date range, channel selection, and author scope, but ignore emoji source and reaction kind filters so they always provide traffic context.
 - **Stickers:** every sticker item on included messages. Server stickers are distinguished from other/standard stickers when present in the guild inventory.
 - **People:** messages and reactions by bots and webhooks are collected and flagged. The dashboard defaults to human members only; switch `author_scope=all` (the "Include bots & webhooks" filter) to include them.
 - **Time buckets:** daily, weekly (Monday start), and monthly timeseries are grouped in UTC and zero-filled between the first and last non-empty bucket.
@@ -187,13 +188,13 @@ pnpm test
 pnpm build
 ```
 
-Backend integration tests cover OAuth state/PKCE/issuer/scope validation, the browser-bound OAuth state cookie, CSRF and Origin enforcement, admin-allowlist behavior, viewer isolation and completed-snapshot-only access, membership and token refresh, logout/revocation, full scan pipelines (custom/Unicode/external emoji, reactions with normal/super reactors, stickers, threads, inventory), scope/date filters, rate-limit recovery, skipped channels/warnings, concurrent-scan conflicts, cancel/resume idempotency, deletion, interrupted-scan recovery, SPA fallback behavior, and analytics aggregations. Frontend Vitest tests cover formatting, filter/query conversion, asset URLs, and the typed API client (CSRF headers, error envelopes, 401 handling, query building).
+Backend integration tests cover OAuth state/PKCE/issuer/scope validation, the browser-bound OAuth state cookie, CSRF and Origin enforcement, admin-allowlist behavior, viewer isolation and completed-snapshot-only access, membership and token refresh, logout/revocation, full scan pipelines (custom/Unicode/external emoji, reactions with normal/super reactors, stickers, threads, inventory), message-volume tracking for plain and active messages, scope/date filters, emoji source filtering, rate-limit recovery, skipped channels/warnings, concurrent-scan conflicts, cancel/resume idempotency, deletion, interrupted-scan recovery, SPA fallback behavior, and analytics aggregations. Frontend Vitest tests cover formatting, filter/query conversion, asset URLs, and the typed API client (CSRF headers, error envelopes, 401 handling, query building).
 
 ## Project layout
 
 ```text
 backend/
-  migrations/0001_init.sql   SQLite schema
+  migrations/                SQLite migrations: 0001_init.sql, 0002_scan_messages.sql
   data/emoji-test.txt        Unicode 18.0 emoji-test data (bundled at compile time)
   src/
     auth/                    OAuth client, PKCE/crypto, sessions, CSRF, AuthUser extractor
@@ -213,7 +214,7 @@ docs/API.md                  HTTP API reference
 
 - **Historical snapshots only:** no live Gateway tracking; rerun a scan for fresh data.
 - **Discord API visibility:** channels the bot cannot view are omitted by Discord itself; messages in DMs or servers without the bot cannot be scanned. Missing message history permissions yield skipped channels with warnings, not failures.
-- **Deleted/edited data:** deleted messages and removed reactions cannot be recovered; edits show their current content.
+- **Deleted/edited data:** deleted messages and removed reactions cannot be recovered; edits show their current content. Snapshots captured before the `scan_messages` migration have no per-message volume data and show zero message context.
 - **Reaction timestamps:** unavailable via REST; bucketed by reacted-to message date.
 - **Archived private threads** are not enumerated (active private threads the bot can see are included).
 - **Embeds, components, polls, and forwards** are excluded from emoji detection.

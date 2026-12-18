@@ -1794,7 +1794,7 @@ button.dea-chip:hover {
 }
 
 .dea-kpi-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .dea-chart-block {
@@ -1821,6 +1821,18 @@ button.dea-chip:hover {
 
 .dea-chart {
   width: 100%;
+}
+
+.dea-message-context-chart {
+  margin-top: 2px;
+}
+
+/* EvaLineChart only maps the amber tone in its standalone stylesheet; expose the
+   blue tone for the message-volume series (area-chart tokens carry --ac-blue). */
+.dea-app .eu-lc .eu-ac-series[data-tone="blue"],
+.dea-app .eu-lc .eu-ac-tip-row[data-tone="blue"],
+.dea-app .eu-lc .eu-ac-legend [data-tone="blue"] {
+  --tone: var(--ac-blue, var(--eu-blue));
 }
 
 .dea-collapsible.eu-collapsible {

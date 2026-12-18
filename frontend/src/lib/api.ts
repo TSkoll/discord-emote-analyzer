@@ -254,6 +254,7 @@ export interface AvailableFilters {
 
 export interface SummaryTotals {
   total_actions: number;
+  messages_sent: number;
   message_emoji_occurrences: number;
   message_emoji_custom_occurrences: number;
   message_emoji_unicode_occurrences: number;
@@ -284,6 +285,7 @@ export type Granularity = "day" | "week" | "month";
 
 export interface TimeseriesPoint {
   bucket_start: number;
+  messages: number;
   message_emoji: number;
   reaction: number;
   sticker: number;
@@ -430,6 +432,7 @@ export interface MemberRow {
   super_reactions: number;
   sticker_sends: number;
   total_actions: number;
+  messages_sent: number;
 }
 
 export interface MemberListResponse {
@@ -451,6 +454,7 @@ export interface ChannelRow {
   sticker_sends: number;
   total_actions: number;
   unique_members: number;
+  messages_sent: number;
 }
 
 export interface ChannelListResponse {

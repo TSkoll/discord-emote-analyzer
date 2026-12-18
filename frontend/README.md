@@ -55,13 +55,22 @@ every permission and returns 401/403/404 as appropriate.
   search/sort/pagination/date/channel/author/reaction changes refetch with the
   current filters. Filters reset when switching snapshots; the active tab is
   kept in `?tab=` (e.g. `?tab=reactions`).
-- **Overview**: KPI stat tiles, stacked `EvaAreaChart` timeseries with UTC
-  Day/Week/Month granularity, coverage & warnings collapsible, and top-5
-  leaderboards (message emoji, reaction emoji, stickers, members, channels)
-  with **VIEW ALL** links that switch tabs.
+- **Overview**: 8 KPI stat tiles (**Total emotes**, **Messages sent**,
+  **Emotes / message**, message emoji, reaction adds, sticker sends, unique
+  emoji/stickers and active members), a stacked `EvaAreaChart` timeseries plus a
+  companion `EvaLineChart` comparing **Messages sent** with **Total emotes** on
+  the same UTC Day/Week/Month buckets, coverage & warnings collapsible, and
+  top-5 leaderboards (message emoji, reaction emoji, stickers, members,
+  channels) with **VIEW ALL** links that switch tabs. Message counts
+  (`messages_sent` / timeseries `messages`) include every scanned message,
+  even plain messages with no emote activity, and respect dates, channels and
+  author scope while ignoring emoji source and reaction kind filters.
 - **Leaderboard tabs**: debounced search, EVA Select sort, EVA Pagination
   (page sizes up to 100 for lists, up to 200 for channels), share as a
-  percentage of the filtered scope before search.
+  percentage of the filtered scope before search. Members and Channels also
+  show a **Messages sent** column and a **Most messages** sort option; member
+  rows remain limited to members with at least one emote action, so
+  reaction-only members show 0 messages.
 - **Detail dialogs** (Message Emojis, Reactions, Stickers): EVA Dialog with
   identity header, metric grid, UTC daily `EvaLineChart`, top users and top
   channels from `/emojis/detail` and `/stickers/detail`.
@@ -161,7 +170,7 @@ frontend/
       └─ dashboard/
          ├─ DashboardPage.tsx  # summary query, header, snapshot selector, EVA Tabs + TabGate
          ├─ FiltersBar.tsx     # date inputs, channel popover, scope/reaction segments, chips
-         ├─ OverviewTab.tsx    # KPIs, stacked area chart, coverage, top-5 leaderboards
+         ├─ OverviewTab.tsx    # KPIs, stacked area + messages-vs-emotes line charts, coverage, top-5 leaderboards
          ├─ EmojiTabs.tsx      # Message Emojis + Reactions tables and detail dialog
          ├─ StickersTab.tsx    # sticker leaderboard and detail dialog
          ├─ MembersTab.tsx
@@ -216,7 +225,7 @@ pnpm dlx shadcn@latest add https://www.ff.bio/r/eva-all.json -y
 ## Testing & verification
 
 - `pnpm typecheck` — passes.
-- `pnpm test` — 31 Vitest tests across `src/lib/format.test.ts` and
+- `pnpm test` — 32 Vitest tests across `src/lib/format.test.ts` and
   `src/lib/api.test.ts`: number/percent/date formatting, local date parsing and
   validation, filter conversion (`toApiFilters`/`filtersKey`/active counts), UTC
   bucket labels, Discord asset URLs (including snowflake default-avatar index),

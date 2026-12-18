@@ -17,6 +17,7 @@ const SORT_OPTIONS: SelectOption[] = [
   { value: "emoji", label: "Emoji occurrences" },
   { value: "reactions", label: "Reactions given" },
   { value: "stickers", label: "Stickers sent" },
+  { value: "messages", label: "Most messages" },
   { value: "name", label: "Name (A–Z)" },
 ];
 
@@ -64,8 +65,9 @@ export function MembersTab({
     <div className="dea-tab-body">
       <p className="dea-tab-note" id={noteId}>
         Members ranked by total emotes (message emoji occurrences + reaction adds + sticker sends).
-        Bots and webhooks stay hidden unless Author scope includes them, and reaction adds respect
-        the active reaction kind filter.
+        Messages sent shows each member's message volume as context and is unaffected by the emoji
+        source and reaction kind filters. Bots and webhooks stay hidden unless Author scope includes
+        them. Only members with at least one emote action appear here.
       </p>
 
       <div className="dea-table-controls">
@@ -126,6 +128,7 @@ export function MembersTab({
                   <th scope="col">#</th>
                   <th scope="col">Member</th>
                   <th scope="col">Total emotes</th>
+                  <th scope="col">Messages sent</th>
                   <th scope="col">Emoji occurrences</th>
                   <th scope="col">Reactions given</th>
                   <th scope="col">Stickers sent</th>
@@ -151,6 +154,7 @@ export function MembersTab({
                       <td className="eu-td-mono dea-num dea-num-strong">
                         {formatNumber(row.total_actions)}
                       </td>
+                      <td className="eu-td-mono dea-num">{formatNumber(row.messages_sent)}</td>
                       <td className="eu-td-mono dea-num">
                         {formatNumber(row.emoji_occurrences)}
                         <span className="dea-cell-sub dea-cell-block">

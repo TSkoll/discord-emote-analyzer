@@ -5,6 +5,7 @@ import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/react/segmented-
 import { Badge, KindTag } from "@/components/Badges";
 import { EmojiCell } from "@/components/EmojiCell";
 import { EvaAreaChart, type AreaDatum, type AreaSeries } from "@/components/evangelion/area-chart";
+import { EvaLineChart } from "@/components/evangelion/line-chart";
 import { EvaStatTile } from "@/components/evangelion/sync/stat-tile";
 import { StickerCell } from "@/components/StickerCell";
 import { UserAvatar } from "@/components/UserAvatar";
@@ -36,6 +37,11 @@ const AREA_SERIES: AreaSeries[] = [
   { key: "message_emoji", label: "MESSAGE EMOJI", tone: "amber" },
   { key: "reaction", label: "REACTIONS", tone: "blue" },
   { key: "sticker", label: "STICKERS", tone: "mint" },
+];
+
+const MESSAGE_CONTEXT_SERIES: AreaSeries[] = [
+  { key: "messages", label: "MESSAGES SENT", tone: "blue" },
+  { key: "total_emotes", label: "TOTAL EMOTES", tone: "amber" },
 ];
 
 function TopPanel({
@@ -173,6 +179,8 @@ export function OverviewTab({
     const rows: AreaDatum[] = points.map((point) => ({
       bucket: point.bucket_start,
       bucketLabel: utcBucketLabel(point.bucket_start, granularity),
+      messages: point.messages,
+      total_emotes: point.message_emoji + point.reaction + point.sticker,
       message_emoji: point.message_emoji,
       reaction: point.reaction,
       sticker: point.sticker,
@@ -188,6 +196,8 @@ export function OverviewTab({
       rows.unshift({
         bucket: previous,
         bucketLabel: utcBucketLabel(previous, granularity),
+        messages: 0,
+        total_emotes: 0,
         message_emoji: 0,
         reaction: 0,
         sticker: 0,
@@ -196,10 +206,16 @@ export function OverviewTab({
     return rows;
   }, [timeseriesQuery.data, granularity]);
 
+  const emotesPerMessage =
+    totals.messages_sent > 0 ? totals.total_actions / totals.messages_sent : null;
+  const emotesPerMessageLabel =
+    emotesPerMessage != null ? emotesPerMessage.toFixed(2) : "—";
+
   const reactionFilterNote =
     filters.reaction_kind && filters.reaction_kind !== "all"
       ? ` · filter: ${filters.reaction_kind} only`
       : "";
+  const sourceFilterNote = filters.emoji_source ? ` · source: ${filters.emoji_source}` : "";
 
   return (
     <div className="dea-tab-body dea-overview">
@@ -208,7 +224,20 @@ export function OverviewTab({
           label="TOTAL EMOTES"
           labelJp="合計"
           value={formatNumber(totals.total_actions)}
-          caption="Message emoji + reactions + stickers"
+          caption={`Message emoji + reactions + stickers${sourceFilterNote}`}
+        />
+        <EvaStatTile
+          label="MESSAGES SENT"
+          labelJp="本文"
+          value={formatNumber(totals.messages_sent)}
+          caption="All included messages in date, channel & author scope"
+        />
+        <EvaStatTile
+          label="EMOTES / MESSAGE"
+          labelJp="密度"
+          value={emotesPerMessageLabel}
+          unit="/ msg"
+          caption="Total emotes divided by messages sent"
         />
         <EvaStatTile
           label="MESSAGE EMOJI"
@@ -260,7 +289,8 @@ export function OverviewTab({
               ACTIVITY OVER TIME
             </h3>
             <p className="dea-section-desc">
-              Stacked totals per UTC bucket for the active filters. {UTC_BUCKET_NOTE}
+              Stacked emote totals (top) and message volume versus total emotes (below) per UTC
+              bucket for the active filters. {UTC_BUCKET_NOTE}
             </p>
           </div>
           <div className="dea-chart-granularity">
@@ -301,27 +331,46 @@ export function OverviewTab({
         ) : chartData.length === 0 ? (
           <EmptyState
             title="NO ACTIVITY IN THIS SCOPE"
-            description="No message emoji, reactions or stickers match the active filters and date range. Try widening the dates or resetting filters."
+            description="No messages, message emoji, reactions or stickers match the active filters and date range. Try widening the dates or resetting filters."
           />
         ) : (
-          <EvaAreaChart
-            className="dea-chart"
-            data={chartData}
-            xKey="bucketLabel"
-            series={AREA_SERIES}
-            stacked
-            axes
-            legend
-            height={280}
-            title="EMOTE ACTIVITY"
-            titleJp="使用推移"
-            description={`Message emoji, reaction adds and sticker sends · ${granularity} buckets (UTC) · ${
-              snapshot.date_from != null || snapshot.date_to != null ? "date-filtered" : "all dates"
-            }`}
-            formatY={formatCompactNumber}
-            footer={`Buckets are aligned to UTC days, weeks (Monday start) and months. Reaction timing uses the reacted-to message's timestamp.${reactionFilterNote ? ` Reaction kind filter: ${filters.reaction_kind}.` : ""}`}
-            footerNote={`GRANULARITY: ${granularity.toUpperCase()} · UTC BUCKETS`}
-          />
+          <>
+            <EvaAreaChart
+              className="dea-chart"
+              data={chartData}
+              xKey="bucketLabel"
+              series={AREA_SERIES}
+              stacked
+              axes
+              legend
+              height={280}
+              title="EMOTE ACTIVITY"
+              titleJp="使用推移"
+              description={`Message emoji, reaction adds and sticker sends · ${granularity} buckets (UTC) · ${
+                snapshot.date_from != null || snapshot.date_to != null ? "date-filtered" : "all dates"
+              }`}
+              formatY={formatCompactNumber}
+              footer={`Buckets are aligned to UTC days, weeks (Monday start) and months. Reaction timing uses the reacted-to message's timestamp.${reactionFilterNote ? ` Reaction kind filter: ${filters.reaction_kind}.` : ""}`}
+              footerNote={`GRANULARITY: ${granularity.toUpperCase()} · UTC BUCKETS`}
+            />
+            <EvaLineChart
+              className="dea-chart dea-message-context-chart"
+              data={chartData}
+              xKey="bucketLabel"
+              series={MESSAGE_CONTEXT_SERIES}
+              dots={chartData.length <= 14}
+              legend
+              height={220}
+              title="MESSAGES VS EMOTES"
+              titleJp="本文対比"
+              description={`Messages sent compared with total emotes · ${granularity} buckets (UTC) · message counts ignore emoji source and reaction-kind filters`}
+              formatY={formatCompactNumber}
+              footer={`In the active scope: ${formatNumber(totals.messages_sent)} messages sent · ${formatNumber(
+                totals.total_actions,
+              )} total emotes · ${emotesPerMessageLabel} per message. Message volume uses only the date, channel and author scope.`}
+              footerNote="SAME BUCKETS AS EMOTE ACTIVITY · UTC"
+            />
+          </>
         )}
       </section>
 

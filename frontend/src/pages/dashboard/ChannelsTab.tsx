@@ -17,6 +17,7 @@ const SORT_OPTIONS: SelectOption[] = [
   { value: "reactions", label: "Reactions" },
   { value: "stickers", label: "Stickers" },
   { value: "unique_members", label: "Unique members" },
+  { value: "messages", label: "Most messages" },
   { value: "name", label: "Name (A–Z)" },
 ];
 
@@ -64,8 +65,9 @@ export function ChannelsTab({
     <div className="dea-tab-body">
       <p className="dea-tab-note" id={noteId}>
         Only channels that finished processing in this snapshot appear here, including threads when
-        they were scanned. Selecting specific channels in the filter bar narrows this table to those
-        channels.
+        they were scanned. Messages sent counts every included message in the channel and is
+        unaffected by the emoji source and reaction kind filters. Selecting specific channels in the
+        filter bar narrows this table to those channels.
       </p>
 
       <div className="dea-table-controls">
@@ -126,6 +128,7 @@ export function ChannelsTab({
                   <th scope="col">#</th>
                   <th scope="col">Channel</th>
                   <th scope="col">Total emotes</th>
+                  <th scope="col">Messages sent</th>
                   <th scope="col">Emoji occurrences</th>
                   <th scope="col">Reactions</th>
                   <th scope="col">Stickers</th>
@@ -155,6 +158,7 @@ export function ChannelsTab({
                     <td className="eu-td-mono dea-num dea-num-strong">
                       {formatNumber(row.total_actions)}
                     </td>
+                    <td className="eu-td-mono dea-num">{formatNumber(row.messages_sent)}</td>
                     <td className="eu-td-mono dea-num">{formatNumber(row.emoji_occurrences)}</td>
                     <td className="eu-td-mono dea-num">{formatNumber(row.reaction_adds)}</td>
                     <td className="eu-td-mono dea-num">{formatNumber(row.sticker_sends)}</td>
@@ -162,8 +166,8 @@ export function ChannelsTab({
                       {formatNumber(row.unique_members)}
                       <span className="dea-cell-sub dea-cell-block">
                         {row.unique_members > 0
-                          ? `${(row.total_actions / row.unique_members).toFixed(1)} actions / member`
-                          : "No actions"}
+                          ? `${(row.total_actions / row.unique_members).toFixed(1)} emotes / member`
+                          : "No emotes"}
                       </span>
                     </td>
                   </tr>
