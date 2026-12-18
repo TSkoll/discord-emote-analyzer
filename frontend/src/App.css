@@ -1827,6 +1827,12 @@ button.dea-chip:hover {
   margin-top: 2px;
 }
 
+/* EvaLineChart hides x-axis labels in the Original theme; keep the bucket labels
+   visible on app line charts so they match the time axis of EvaAreaChart above. */
+.dea-app .eu-lc .eu-lc-xlabel {
+  display: revert;
+}
+
 /* EvaLineChart only maps the amber tone in its standalone stylesheet; expose the
    blue tone for the message-volume series (area-chart tokens carry --ac-blue). */
 .dea-app .eu-lc .eu-ac-series[data-tone="blue"],
