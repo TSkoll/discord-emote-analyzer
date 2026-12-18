@@ -2,8 +2,8 @@ pub mod guilds;
 pub mod scans;
 pub mod snapshots;
 
-use axum::response::{IntoResponse, Response};
 use axum::Router;
+use axum::response::{IntoResponse, Response};
 
 use crate::auth;
 use crate::error::AppError;

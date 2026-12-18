@@ -3,7 +3,7 @@ mod common;
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use common::*;
 use emote_analyzer::discord::models::*;
@@ -259,11 +259,7 @@ async fn admin_scan_end_to_end_with_full_analytics() {
     assert_eq!(setup.json["sticker_count"], 2);
 
     let created = env
-        .post_admin(
-            &format!("/api/guilds/{GUILD}/scans"),
-            json!({}),
-            &admin,
-        )
+        .post_admin(&format!("/api/guilds/{GUILD}/scans"), json!({}), &admin)
         .await;
     assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
     let scan_id = created.json["scan"]["id"].as_str().unwrap().to_string();
@@ -289,7 +285,10 @@ async fn admin_scan_end_to_end_with_full_analytics() {
         .iter()
         .map(|c| c["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, vec!["general", "media", "Cool post", "Off-topic", "Old thread"]);
+    assert_eq!(
+        names,
+        vec!["general", "media", "Cool post", "Off-topic", "Old thread"]
+    );
     assert_eq!(channels[2]["parent_name"], "memes");
     assert_eq!(channels[3]["parent_name"], "general");
 
@@ -317,7 +316,13 @@ async fn admin_scan_end_to_end_with_full_analytics() {
     assert_eq!(totals["unique_stickers"], 2);
     assert_eq!(totals["unique_members"], 5);
     assert_eq!(summary.json["coverage"]["channels_done"], 5);
-    assert_eq!(summary.json["available_filters"]["channels"].as_array().unwrap().len(), 5);
+    assert_eq!(
+        summary.json["available_filters"]["channels"]
+            .as_array()
+            .unwrap()
+            .len(),
+        5
+    );
     assert_eq!(summary.json["snapshot"]["guild_name"], "Fixture Server");
 
     // Including bots and webhooks adds the bot's message emoji and sticker.
@@ -355,7 +360,10 @@ async fn admin_scan_end_to_end_with_full_analytics() {
     assert_eq!(items[0]["source"], "unicode");
     assert!((items[0]["share"].as_f64().unwrap() - 6.0 / 11.0).abs() < 1e-9);
 
-    let pepe = items.iter().find(|i| i["emoji_key"] == format!("custom:{EMOJI_PEPE}")).unwrap();
+    let pepe = items
+        .iter()
+        .find(|i| i["emoji_key"] == format!("custom:{EMOJI_PEPE}"))
+        .unwrap();
     assert_eq!(pepe["name"], "pepe");
     assert_eq!(pepe["display"], "pepe");
     assert_eq!(pepe["custom_emoji_id"], EMOJI_PEPE);
@@ -366,10 +374,16 @@ async fn admin_scan_end_to_end_with_full_analytics() {
     assert_eq!(pepe["unique_users"], 3);
     assert!(pepe.get("normal_count").is_none());
 
-    let ext = items.iter().find(|i| i["emoji_key"] == format!("custom:{EMOJI_EXT}")).unwrap();
+    let ext = items
+        .iter()
+        .find(|i| i["emoji_key"] == format!("custom:{EMOJI_EXT}"))
+        .unwrap();
     assert_eq!(ext["source"], "external");
     assert_eq!(ext["count"], 1);
-    let party = items.iter().find(|i| i["emoji_key"] == "unicode:🎉").unwrap();
+    let party = items
+        .iter()
+        .find(|i| i["emoji_key"] == "unicode:🎉")
+        .unwrap();
     assert_eq!(party["name"], "party popper");
     assert_eq!(party["count"], 1);
 
@@ -378,26 +392,42 @@ async fn admin_scan_end_to_end_with_full_analytics() {
     assert_eq!(search.json["scope_count"], 11);
     assert_eq!(search.json["items"].as_array().unwrap().len(), 1);
 
-    let top2 = env.get(&format!("{snap}/emojis?limit=2&offset=1&sort=count"), &admin).await;
+    let top2 = env
+        .get(
+            &format!("{snap}/emojis?limit=2&offset=1&sort=count"),
+            &admin,
+        )
+        .await;
     assert_eq!(top2.json["total"], 4);
     assert_eq!(top2.json["items"].as_array().unwrap().len(), 2);
-    assert_eq!(top2.json["items"][0]["emoji_key"], format!("custom:{EMOJI_PEPE}"));
+    assert_eq!(
+        top2.json["items"][0]["emoji_key"],
+        format!("custom:{EMOJI_PEPE}")
+    );
 
     // ---- Reaction leaderboard ----
-    let reactions = env.get(&format!("{snap}/emojis?kind=reactions"), &admin).await;
+    let reactions = env
+        .get(&format!("{snap}/emojis?kind=reactions"), &admin)
+        .await;
     assert_eq!(reactions.status, StatusCode::OK, "{}", reactions.body);
     assert_eq!(reactions.json["usage"], "reactions");
     assert_eq!(reactions.json["total"], 2);
     assert_eq!(reactions.json["scope_count"], 5);
     let ritems = reactions.json["items"].as_array().unwrap();
-    let fire = ritems.iter().find(|i| i["emoji_key"] == "unicode:🔥").unwrap();
+    let fire = ritems
+        .iter()
+        .find(|i| i["emoji_key"] == "unicode:🔥")
+        .unwrap();
     assert_eq!(fire["count"], 4);
     assert_eq!(fire["normal_count"], 3);
     assert_eq!(fire["burst_count"], 1);
     assert_eq!(fire["messages"], 2);
     assert_eq!(fire["unique_users"], 4);
     assert!((fire["share"].as_f64().unwrap() - 0.8).abs() < 1e-9);
-    let pepe_r = ritems.iter().find(|i| i["emoji_key"] == format!("custom:{EMOJI_PEPE}")).unwrap();
+    let pepe_r = ritems
+        .iter()
+        .find(|i| i["emoji_key"] == format!("custom:{EMOJI_PEPE}"))
+        .unwrap();
     assert_eq!(pepe_r["count"], 1);
     assert_eq!(pepe_r["normal_count"], 1);
     assert_eq!(pepe_r["burst_count"], 0);
@@ -405,7 +435,10 @@ async fn admin_scan_end_to_end_with_full_analytics() {
     assert_eq!(pepe_r["unique_users"], 1);
 
     let super_reactions = env
-        .get(&format!("{snap}/emojis?kind=reactions&reaction_kind=super"), &admin)
+        .get(
+            &format!("{snap}/emojis?kind=reactions&reaction_kind=super"),
+            &admin,
+        )
         .await;
     assert_eq!(super_reactions.json["scope_count"], 1);
     let sitems = super_reactions.json["items"].as_array().unwrap();
@@ -420,12 +453,18 @@ async fn admin_scan_end_to_end_with_full_analytics() {
     assert_eq!(stickers.json["total"], 2);
     assert_eq!(stickers.json["scope_count"], 2);
     let sitems = stickers.json["items"].as_array().unwrap();
-    let guild_sticker_row = sitems.iter().find(|s| s["sticker_id"] == STICKER_GUILD).unwrap();
+    let guild_sticker_row = sitems
+        .iter()
+        .find(|s| s["sticker_id"] == STICKER_GUILD)
+        .unwrap();
     assert_eq!(guild_sticker_row["name"], "guild-wave");
     assert_eq!(guild_sticker_row["source"], "guild");
     assert_eq!(guild_sticker_row["in_guild"], true);
     assert_eq!(guild_sticker_row["count"], 1);
-    let other_sticker_row = sitems.iter().find(|s| s["sticker_id"] == STICKER_OTHER).unwrap();
+    let other_sticker_row = sitems
+        .iter()
+        .find(|s| s["sticker_id"] == STICKER_OTHER)
+        .unwrap();
     assert_eq!(other_sticker_row["source"], "other");
     assert_eq!(other_sticker_row["in_guild"], false);
     assert_eq!(other_sticker_row["name"], "standard-party");
@@ -446,7 +485,10 @@ async fn admin_scan_end_to_end_with_full_analytics() {
     assert_eq!(members.status, StatusCode::OK, "{}", members.body);
     assert_eq!(members.json["total"], 5);
     let mitems = members.json["items"].as_array().unwrap();
-    let ids: Vec<&str> = mitems.iter().map(|m| m["user"]["id"].as_str().unwrap()).collect();
+    let ids: Vec<&str> = mitems
+        .iter()
+        .map(|m| m["user"]["id"].as_str().unwrap())
+        .collect();
     assert_eq!(ids, vec![BOB, ALICE, CARA, DAN, EVE]);
     let bob = &mitems[0];
     assert_eq!(bob["emoji_occurrences"], 3);
@@ -479,7 +521,12 @@ async fn admin_scan_end_to_end_with_full_analytics() {
 
     // ---- Channels ----
     let channel_stats = env.get(&format!("{snap}/channels"), &admin).await;
-    assert_eq!(channel_stats.status, StatusCode::OK, "{}", channel_stats.body);
+    assert_eq!(
+        channel_stats.status,
+        StatusCode::OK,
+        "{}",
+        channel_stats.body
+    );
     assert_eq!(channel_stats.json["total"], 5);
     let citems = channel_stats.json["items"].as_array().unwrap();
     let t1 = citems.iter().find(|c| c["channel_id"] == T1).unwrap();
@@ -525,8 +572,12 @@ async fn admin_scan_end_to_end_with_full_analytics() {
     // ---- Time series (UTC daily buckets, zero-filled) ----
     let from_jan09 = "2026-01-09T00:00:00Z";
     let to_jan14 = "2026-01-14T23:59:59Z";
-    let from_ms = chrono::DateTime::parse_from_rfc3339(from_jan09).unwrap().timestamp_millis();
-    let to_ms = chrono::DateTime::parse_from_rfc3339(to_jan14).unwrap().timestamp_millis();
+    let from_ms = chrono::DateTime::parse_from_rfc3339(from_jan09)
+        .unwrap()
+        .timestamp_millis();
+    let to_ms = chrono::DateTime::parse_from_rfc3339(to_jan14)
+        .unwrap()
+        .timestamp_millis();
     let ts = env
         .get(
             &format!("{snap}/timeseries?granularity=day&from={from_ms}&to={to_ms}"),
@@ -537,18 +588,27 @@ async fn admin_scan_end_to_end_with_full_analytics() {
     assert_eq!(ts.json["granularity"], "day");
     let points = ts.json["points"].as_array().unwrap();
     assert_eq!(points.len(), 6);
-    let sum_emoji: i64 = points.iter().map(|p| p["message_emoji"].as_i64().unwrap()).sum();
+    let sum_emoji: i64 = points
+        .iter()
+        .map(|p| p["message_emoji"].as_i64().unwrap())
+        .sum();
     let sum_reactions: i64 = points.iter().map(|p| p["reaction"].as_i64().unwrap()).sum();
     let sum_stickers: i64 = points.iter().map(|p| p["sticker"].as_i64().unwrap()).sum();
     assert_eq!((sum_emoji, sum_reactions, sum_stickers), (10, 5, 2));
     let jan10_start = chrono::DateTime::parse_from_rfc3339("2026-01-10T00:00:00Z")
         .unwrap()
         .timestamp_millis();
-    let jan10 = points.iter().find(|p| p["bucket_start"] == jan10_start).unwrap();
+    let jan10 = points
+        .iter()
+        .find(|p| p["bucket_start"] == jan10_start)
+        .unwrap();
     assert_eq!(jan10["message_emoji"], 4);
     assert_eq!(jan10["reaction"], 4);
     assert_eq!(jan10["sticker"], 0);
-    let jan11 = points.iter().find(|p| p["bucket_start"] == jan10_start + 86_400_000).unwrap();
+    let jan11 = points
+        .iter()
+        .find(|p| p["bucket_start"] == jan10_start + 86_400_000)
+        .unwrap();
     assert_eq!(jan11["message_emoji"], 3);
     assert_eq!(jan11["reaction"], 0);
     assert_eq!(jan11["sticker"], 2);
@@ -576,8 +636,12 @@ async fn admin_scan_end_to_end_with_full_analytics() {
     assert_eq!(mpoints[0]["message_emoji"], 10);
 
     // ---- Filters: date range Jan 12-13 and single channel T1 ----
-    let jan12_ms = chrono::DateTime::parse_from_rfc3339("2026-01-12T00:00:00Z").unwrap().timestamp_millis();
-    let jan13_end_ms = chrono::DateTime::parse_from_rfc3339("2026-01-13T23:59:59Z").unwrap().timestamp_millis();
+    let jan12_ms = chrono::DateTime::parse_from_rfc3339("2026-01-12T00:00:00Z")
+        .unwrap()
+        .timestamp_millis();
+    let jan13_end_ms = chrono::DateTime::parse_from_rfc3339("2026-01-13T23:59:59Z")
+        .unwrap()
+        .timestamp_millis();
     let ranged = env
         .get(
             &format!("{snap}/summary?from={jan12_ms}&to={jan13_end_ms}"),
@@ -622,7 +686,10 @@ async fn admin_scan_end_to_end_with_full_analytics() {
     assert!((pepe_detail.json["share"].as_f64().unwrap() - 3.0 / 11.0).abs() < 1e-9);
     let pepe_series = pepe_detail.json["timeseries"].as_array().unwrap();
     assert_eq!(pepe_series.len(), 5, "Jan 10..Jan 14 zero-filled");
-    let pepe_counts: Vec<i64> = pepe_series.iter().map(|p| p["count"].as_i64().unwrap()).collect();
+    let pepe_counts: Vec<i64> = pepe_series
+        .iter()
+        .map(|p| p["count"].as_i64().unwrap())
+        .collect();
     assert_eq!(pepe_counts, vec![1, 1, 0, 0, 1]);
     let top_users = pepe_detail.json["top_users"].as_array().unwrap();
     assert_eq!(top_users.len(), 3);
@@ -651,7 +718,12 @@ async fn admin_scan_end_to_end_with_full_analytics() {
             &admin,
         )
         .await;
-    assert_eq!(sticker_detail.status, StatusCode::OK, "{}", sticker_detail.body);
+    assert_eq!(
+        sticker_detail.status,
+        StatusCode::OK,
+        "{}",
+        sticker_detail.body
+    );
     assert_eq!(sticker_detail.json["sticker"]["name"], "guild-wave");
     assert_eq!(sticker_detail.json["count"], 1);
     assert_eq!(sticker_detail.json["messages"], 1);
@@ -670,11 +742,15 @@ async fn admin_scan_end_to_end_with_full_analytics() {
     assert_eq!(viewer_summary.status, StatusCode::OK);
     assert_eq!(viewer_summary.json["totals"]["total_actions"], 18);
     assert_eq!(
-        env.get(&format!("/api/scans/{scan_id}"), &viewer).await.status,
+        env.get(&format!("/api/scans/{scan_id}"), &viewer)
+            .await
+            .status,
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        env.get(&format!("/api/scans/{scan_id}"), &admin).await.status,
+        env.get(&format!("/api/scans/{scan_id}"), &admin)
+            .await
+            .status,
         StatusCode::OK
     );
 }
@@ -718,13 +794,25 @@ async fn scan_honors_scope_and_dates_and_recovers_from_rate_limit() {
     assert_eq!(detail["scan"]["progress"]["stickers_sent"], 2);
     assert_eq!(detail["channels"].as_array().unwrap().len(), 1);
     assert_eq!(detail["channels"][0]["channel_id"], T1);
-    assert_eq!(env.mock.state.rate_limit_messages.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(
+        env.mock
+            .state
+            .rate_limit_messages
+            .load(std::sync::atomic::Ordering::SeqCst),
+        0
+    );
 
     let snap = format!("/api/snapshots/{scan_id}");
     let summary = env.get(&format!("{snap}/summary"), &admin).await;
     assert_eq!(summary.json["totals"]["message_emoji_occurrences"], 3);
-    assert_eq!(summary.json["totals"]["message_emoji_custom_occurrences"], 1);
-    assert_eq!(summary.json["totals"]["message_emoji_unicode_occurrences"], 2);
+    assert_eq!(
+        summary.json["totals"]["message_emoji_custom_occurrences"],
+        1
+    );
+    assert_eq!(
+        summary.json["totals"]["message_emoji_unicode_occurrences"],
+        2
+    );
     assert_eq!(summary.json["totals"]["reaction_adds"], 0);
     assert_eq!(summary.json["totals"]["sticker_sends"], 2);
     assert_eq!(summary.json["totals"]["unique_stickers"], 2);
@@ -776,16 +864,33 @@ async fn scan_records_skipped_channels_and_warnings() {
         .iter()
         .find(|w| w["channel_id"] == TH2)
         .expect("warning for Off-topic thread");
-    assert!(thread_warning["message"].as_str().unwrap().contains("Off-topic"));
+    assert!(
+        thread_warning["message"]
+            .as_str()
+            .unwrap()
+            .contains("Off-topic")
+    );
 
     let summary = env
         .get(&format!("/api/snapshots/{scan_id}/summary"), &admin)
         .await;
     assert_eq!(summary.status, StatusCode::OK, "{}", summary.body);
     assert_eq!(summary.json["coverage"]["channels_skipped"], 2);
-    assert_eq!(summary.json["coverage"]["warnings"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        summary.json["coverage"]["warnings"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
     assert_eq!(summary.json["totals"]["message_emoji_occurrences"], 9);
-    assert_eq!(summary.json["available_filters"]["channels"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        summary.json["available_filters"]["channels"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
     // 2026-01-12 (bot msg) has a human reaction and 2026-01-13 thread message remains.
     let channels_summary = env
         .get(&format!("/api/snapshots/{scan_id}/channels"), &admin)
@@ -818,7 +923,12 @@ async fn concurrent_scans_conflict_and_cancel_resume_delete_work() {
     assert_eq!(conflict.json["error"]["code"], "conflict");
 
     // Viewers cannot watch live progress; admins can.
-    assert_eq!(env.get(&format!("/api/scans/{scan_id}"), &viewer).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        env.get(&format!("/api/scans/{scan_id}"), &viewer)
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
     let progress = env.get(&format!("/api/scans/{scan_id}"), &admin).await;
     assert_eq!(progress.status, StatusCode::OK);
     assert!(matches!(
@@ -832,21 +942,27 @@ async fn concurrent_scans_conflict_and_cancel_resume_delete_work() {
         .await;
     assert_eq!(cancel.status, StatusCode::OK, "{}", cancel.body);
     let cancelled = wait_for_status(&env, &admin, &scan_id, &["cancelled"]).await;
-    let done_before = cancelled["scan"]["progress"]["channels_done"].as_i64().unwrap();
-    assert!(done_before < 5, "scan should not have completed before cancel: {cancelled}");
+    let done_before = cancelled["scan"]["progress"]["channels_done"]
+        .as_i64()
+        .unwrap();
+    assert!(
+        done_before < 5,
+        "scan should not have completed before cancel: {cancelled}"
+    );
     assert_eq!(
-        env.get(&format!("/api/snapshots/{scan_id}/summary"), &admin).await.status,
+        env.get(&format!("/api/snapshots/{scan_id}/summary"), &admin)
+            .await
+            .status,
         StatusCode::NOT_FOUND,
         "cancelled scans are not snapshots"
     );
-    assert!(!env
-        .get("/api/snapshots", &admin)
-        .await
-        .json["snapshots"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|s| s["id"] == scan_id));
+    assert!(
+        !env.get("/api/snapshots", &admin).await.json["snapshots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["id"] == scan_id)
+    );
     // Delete while still active is impossible now (it's terminal), but resuming a non-cancelled
     // completed scan is rejected later; here verify wrong state transitions are rejected.
     let resume_completed = env
@@ -887,7 +1003,9 @@ async fn concurrent_scans_conflict_and_cancel_resume_delete_work() {
     assert_eq!(viewer_snaps.json["snapshots"].as_array().unwrap().len(), 1);
     assert_eq!(viewer_snaps.json["snapshots"][0]["id"], scan_id);
     assert_eq!(
-        env.get(&format!("/api/snapshots/{scan_id}/summary"), &viewer).await.status,
+        env.get(&format!("/api/snapshots/{scan_id}/summary"), &viewer)
+            .await
+            .status,
         StatusCode::OK
     );
 
@@ -898,22 +1016,43 @@ async fn concurrent_scans_conflict_and_cancel_resume_delete_work() {
         .await;
     assert_eq!(second.status, StatusCode::CREATED, "{}", second.body);
     let second_id = second.json["scan"]["id"].as_str().unwrap().to_string();
-    let delete_active = env.delete_admin(&format!("/api/scans/{second_id}"), &admin).await;
-    assert_eq!(delete_active.status, StatusCode::CONFLICT, "{}", delete_active.body);
+    let delete_active = env
+        .delete_admin(&format!("/api/scans/{second_id}"), &admin)
+        .await;
+    assert_eq!(
+        delete_active.status,
+        StatusCode::CONFLICT,
+        "{}",
+        delete_active.body
+    );
     let cancel_second = env
         .post_admin(&format!("/api/scans/{second_id}/cancel"), json!({}), &admin)
         .await;
     assert_eq!(cancel_second.status, StatusCode::OK);
     wait_for_status(&env, &admin, &second_id, &["cancelled"]).await;
-    let delete_cancelled = env.delete_admin(&format!("/api/scans/{second_id}"), &admin).await;
+    let delete_cancelled = env
+        .delete_admin(&format!("/api/scans/{second_id}"), &admin)
+        .await;
     assert_eq!(delete_cancelled.status, StatusCode::NO_CONTENT);
-    assert_eq!(env.get(&format!("/api/scans/{second_id}"), &admin).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        env.get(&format!("/api/scans/{second_id}"), &admin)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
 
     // Deleting the completed snapshot removes it for viewers too.
     env.mock.set_message_delay_ms(0);
-    let delete_completed = env.delete_admin(&format!("/api/scans/{scan_id}"), &admin).await;
+    let delete_completed = env
+        .delete_admin(&format!("/api/scans/{scan_id}"), &admin)
+        .await;
     assert_eq!(delete_completed.status, StatusCode::NO_CONTENT);
-    assert_eq!(env.get(&format!("/api/snapshots/{scan_id}/summary"), &admin).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        env.get(&format!("/api/snapshots/{scan_id}/summary"), &admin)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
     assert_eq!(
         env.get("/api/snapshots", &viewer).await.json["snapshots"]
             .as_array()
@@ -921,6 +1060,100 @@ async fn concurrent_scans_conflict_and_cancel_resume_delete_work() {
             .len(),
         0
     );
+}
+
+#[tokio::test]
+async fn startup_recovery_marks_running_scans_interrupted_and_resume_continues() {
+    let env = setup_fixture().await;
+    let admin = env.login_user("admin-1").await;
+
+    // Simulate a scan that was running when the backend exited: #media was already done and
+    // #general was mid-flight.
+    seed_snapshot(
+        &env,
+        "recover-me",
+        GUILD,
+        "Fixture Server",
+        "admin-1",
+        "running",
+    )
+    .await;
+    sqlx::query("UPDATE scans SET channels_total = 2, channels_done = 1 WHERE id = 'recover-me'")
+        .execute(&env.state.db)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE scan_channels SET channel_id = ?, name = 'media', position = 0 WHERE scan_id = 'recover-me'",
+    )
+    .bind(T2)
+    .execute(&env.state.db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO scan_channels (scan_id, channel_id, name, kind, is_thread, position, status) VALUES ('recover-me', ?, 'general', 'text', 0, 1, 'running')",
+    )
+    .bind(T1)
+    .execute(&env.state.db)
+    .await
+    .unwrap();
+
+    // Startup recovery must flip the scan to interrupted and return running channels to pending,
+    // leaving completed channels untouched.
+    emote_analyzer::scanner::recover_interrupted_scans(&env.state.db)
+        .await
+        .unwrap();
+    let status: String = sqlx::query_scalar("SELECT status FROM scans WHERE id = 'recover-me'")
+        .fetch_one(&env.state.db)
+        .await
+        .unwrap();
+    assert_eq!(status, "interrupted");
+    let pending: String = sqlx::query_scalar(
+        "SELECT status FROM scan_channels WHERE scan_id = 'recover-me' AND channel_id = ?",
+    )
+    .bind(T1)
+    .fetch_one(&env.state.db)
+    .await
+    .unwrap();
+    assert_eq!(pending, "pending");
+    let done: String = sqlx::query_scalar(
+        "SELECT status FROM scan_channels WHERE scan_id = 'recover-me' AND channel_id = ?",
+    )
+    .bind(T2)
+    .fetch_one(&env.state.db)
+    .await
+    .unwrap();
+    assert_eq!(done, "done");
+
+    // Interrupted scans are still hidden from snapshot endpoints.
+    assert_eq!(
+        env.get("/api/snapshots/recover-me/summary", &admin)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    let detail = env.get("/api/scans/recover-me", &admin).await;
+    assert_eq!(detail.status, StatusCode::OK);
+    assert_eq!(detail.json["scan"]["status"], "interrupted");
+
+    // Resuming continues with only the pending channel and completes the scan.
+    let resumed = env
+        .post_admin("/api/scans/recover-me/resume", json!({}), &admin)
+        .await;
+    assert_eq!(resumed.status, StatusCode::OK, "{}", resumed.body);
+    let completed = wait_for_status(&env, &admin, "recover-me", &["completed", "failed"]).await;
+    assert_eq!(completed["scan"]["status"], "completed", "{completed}");
+    assert_eq!(completed["scan"]["progress"]["channels_done"], 2);
+    assert_eq!(completed["scan"]["progress"]["messages_included"], 2);
+    assert_eq!(completed["scan"]["progress"]["emoji_occurrences"], 7);
+    assert_eq!(completed["scan"]["progress"]["reaction_adds"], 4);
+    assert_eq!(completed["scan"]["progress"]["stickers_sent"], 2);
+
+    let summary = env.get("/api/snapshots/recover-me/summary", &admin).await;
+    assert_eq!(summary.status, StatusCode::OK, "{}", summary.body);
+    assert_eq!(summary.json["totals"]["message_emoji_occurrences"], 7);
+    assert_eq!(summary.json["totals"]["reaction_adds"], 4);
+    assert_eq!(summary.json["totals"]["sticker_sends"], 2);
+    assert_eq!(summary.json["totals"]["unique_members"], 4);
 }
 
 #[tokio::test]
@@ -964,30 +1197,57 @@ async fn scan_creation_validates_inputs_and_state_transitions() {
     let unknown_guild = env
         .post_admin("/api/guilds/123456789012345678/scans", json!({}), &admin)
         .await;
-    assert_eq!(unknown_guild.status, StatusCode::NOT_FOUND, "{}", unknown_guild.body);
+    assert_eq!(
+        unknown_guild.status,
+        StatusCode::NOT_FOUND,
+        "{}",
+        unknown_guild.body
+    );
 
     let setup_bad = env.get("/api/guilds/not-a-guild/scan-setup", &admin).await;
     assert_eq!(setup_bad.status, StatusCode::BAD_REQUEST);
 
-    assert_eq!(env.get("/api/scans/missing", &admin).await.status, StatusCode::NOT_FOUND);
     assert_eq!(
-        env.post_admin("/api/scans/missing/cancel", json!({}), &admin).await.status,
+        env.get("/api/scans/missing", &admin).await.status,
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        env.post_admin("/api/scans/missing/resume", json!({}), &admin).await.status,
+        env.post_admin("/api/scans/missing/cancel", json!({}), &admin)
+            .await
+            .status,
         StatusCode::NOT_FOUND
     );
-    assert_eq!(env.delete_admin("/api/scans/missing", &admin).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        env.post_admin("/api/scans/missing/resume", json!({}), &admin)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        env.delete_admin("/api/scans/missing", &admin).await.status,
+        StatusCode::NOT_FOUND
+    );
 
     // Completed scans cannot be cancelled or resumed.
-    seed_snapshot(&env, "done-scan", GUILD, "Fixture Server", "admin-1", "completed").await;
+    seed_snapshot(
+        &env,
+        "done-scan",
+        GUILD,
+        "Fixture Server",
+        "admin-1",
+        "completed",
+    )
+    .await;
     assert_eq!(
-        env.post_admin("/api/scans/done-scan/cancel", json!({}), &admin).await.status,
+        env.post_admin("/api/scans/done-scan/cancel", json!({}), &admin)
+            .await
+            .status,
         StatusCode::CONFLICT
     );
     assert_eq!(
-        env.post_admin("/api/scans/done-scan/resume", json!({}), &admin).await.status,
+        env.post_admin("/api/scans/done-scan/resume", json!({}), &admin)
+            .await
+            .status,
         StatusCode::CONFLICT
     );
 
@@ -1001,11 +1261,19 @@ async fn scan_creation_validates_inputs_and_state_transitions() {
         "/api/snapshots/done-scan/emojis?channels=not-a-channel",
     ] {
         let resp = env.get(uri, &admin).await;
-        assert_eq!(resp.status, StatusCode::UNPROCESSABLE_ENTITY, "GET {uri}: {}", resp.body);
+        assert_eq!(
+            resp.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "GET {uri}: {}",
+            resp.body
+        );
         assert_eq!(resp.json["error"]["code"], "validation_error");
     }
     let missing_key = env
-        .get("/api/snapshots/done-scan/emojis/detail?kind=messages", &admin)
+        .get(
+            "/api/snapshots/done-scan/emojis/detail?kind=messages",
+            &admin,
+        )
         .await;
     assert_eq!(missing_key.status, StatusCode::UNPROCESSABLE_ENTITY);
 }

@@ -7,9 +7,7 @@ use sqlx::{FromRow, QueryBuilder, Sqlite, SqlitePool};
 use crate::error::AppError;
 use crate::scanner::ScanRecord;
 
-use super::{
-    load_channel_meta, push_filters, AnalyticsFilter, DAY_MS,
-};
+use super::{AnalyticsFilter, DAY_MS, load_channel_meta, push_filters};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct SnapshotInfo {
@@ -132,10 +130,7 @@ struct StickerAgg {
     unique_stickers: i64,
 }
 
-async fn fetch_emoji_agg(
-    pool: &SqlitePool,
-    f: &AnalyticsFilter,
-) -> Result<EmojiAgg, sqlx::Error> {
+async fn fetch_emoji_agg(pool: &SqlitePool, f: &AnalyticsFilter) -> Result<EmojiAgg, sqlx::Error> {
     let mut qb = QueryBuilder::<Sqlite>::new(
         r#"
         SELECT
@@ -352,7 +347,8 @@ fn week_start(day_ms: i64) -> i64 {
 }
 
 fn month_start(day_ms: i64) -> i64 {
-    let dt = DateTime::<Utc>::from_timestamp_millis(day_ms).unwrap_or_else(|| Utc.timestamp_millis_opt(0).unwrap());
+    let dt = DateTime::<Utc>::from_timestamp_millis(day_ms)
+        .unwrap_or_else(|| Utc.timestamp_millis_opt(0).unwrap());
     let first = NaiveDate::from_ymd_opt(dt.year(), dt.month(), 1)
         .unwrap_or_else(|| NaiveDate::from_ymd_opt(1970, 1, 1).unwrap());
     Utc.from_utc_datetime(&first.and_hms_opt(0, 0, 0).unwrap())
@@ -360,13 +356,15 @@ fn month_start(day_ms: i64) -> i64 {
 }
 
 fn next_month_start(month_ms: i64) -> i64 {
-    let dt = DateTime::<Utc>::from_timestamp_millis(month_ms).unwrap_or_else(|| Utc.timestamp_millis_opt(0).unwrap());
+    let dt = DateTime::<Utc>::from_timestamp_millis(month_ms)
+        .unwrap_or_else(|| Utc.timestamp_millis_opt(0).unwrap());
     let (year, month) = if dt.month() == 12 {
         (dt.year() + 1, 1)
     } else {
         (dt.year(), dt.month() + 1)
     };
-    let first = NaiveDate::from_ymd_opt(year, month, 1).unwrap_or_else(|| NaiveDate::from_ymd_opt(1970, 1, 1).unwrap());
+    let first = NaiveDate::from_ymd_opt(year, month, 1)
+        .unwrap_or_else(|| NaiveDate::from_ymd_opt(1970, 1, 1).unwrap());
     Utc.from_utc_datetime(&first.and_hms_opt(0, 0, 0).unwrap())
         .timestamp_millis()
 }
@@ -401,13 +399,22 @@ pub async fn snapshot_timeseries(
     // day -> (emoji, reaction, sticker)
     let mut daily: BTreeMap<i64, (i64, i64, i64)> = BTreeMap::new();
     for (bucket, value) in emoji {
-        daily.entry(bucket.div_euclid(DAY_MS) * DAY_MS).or_default().0 += value;
+        daily
+            .entry(bucket.div_euclid(DAY_MS) * DAY_MS)
+            .or_default()
+            .0 += value;
     }
     for (bucket, value) in reaction {
-        daily.entry(bucket.div_euclid(DAY_MS) * DAY_MS).or_default().1 += value;
+        daily
+            .entry(bucket.div_euclid(DAY_MS) * DAY_MS)
+            .or_default()
+            .1 += value;
     }
     for (bucket, value) in sticker {
-        daily.entry(bucket.div_euclid(DAY_MS) * DAY_MS).or_default().2 += value;
+        daily
+            .entry(bucket.div_euclid(DAY_MS) * DAY_MS)
+            .or_default()
+            .2 += value;
     }
     if daily.is_empty() {
         return Ok(TimeseriesResponse {

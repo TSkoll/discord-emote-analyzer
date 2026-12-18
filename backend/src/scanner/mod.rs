@@ -84,7 +84,10 @@ impl ScanRecord {
     }
 }
 
-pub async fn load_scan(pool: &sqlx::SqlitePool, scan_id: &str) -> Result<Option<ScanRecord>, sqlx::Error> {
+pub async fn load_scan(
+    pool: &sqlx::SqlitePool,
+    scan_id: &str,
+) -> Result<Option<ScanRecord>, sqlx::Error> {
     sqlx::query_as::<_, ScanRecord>("SELECT * FROM scans WHERE id = ?")
         .bind(scan_id)
         .fetch_optional(pool)
@@ -160,7 +163,11 @@ async fn mark_scan_failed(state: &AppState, scan_id: &str, error: &str) -> anyho
     Ok(())
 }
 
-async fn run_scan_inner(state: &AppState, scan_id: &str, token: &CancellationToken) -> anyhow::Result<()> {
+async fn run_scan_inner(
+    state: &AppState,
+    scan_id: &str,
+    token: &CancellationToken,
+) -> anyhow::Result<()> {
     let scan = load_scan(&state.db, scan_id)
         .await?
         .ok_or_else(|| anyhow::anyhow!("scan not found"))?;
@@ -204,7 +211,13 @@ async fn run_scan_inner(state: &AppState, scan_id: &str, token: &CancellationTok
         .ok_or_else(|| anyhow::anyhow!("scan not found"))?;
 
     let pending = worker::load_pending_channels(&state.db, scan_id).await?;
-    worker::run_workers(Arc::new(state.clone()), Arc::new(scan), token.clone(), pending).await?;
+    worker::run_workers(
+        Arc::new(state.clone()),
+        Arc::new(scan),
+        token.clone(),
+        pending,
+    )
+    .await?;
 
     let _lock = state.scan_write_lock.lock().await;
     let now = now_ms();
@@ -216,17 +229,21 @@ async fn run_scan_inner(state: &AppState, scan_id: &str, token: &CancellationTok
         .bind(scan_id)
         .execute(&mut *tx)
         .await?;
-        sqlx::query("UPDATE scans SET status = 'cancelled', finished_at = ?, error = NULL WHERE id = ?")
-            .bind(now)
-            .bind(scan_id)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "UPDATE scans SET status = 'cancelled', finished_at = ?, error = NULL WHERE id = ?",
+        )
+        .bind(now)
+        .bind(scan_id)
+        .execute(&mut *tx)
+        .await?;
     } else {
-        sqlx::query("UPDATE scans SET status = 'completed', finished_at = ?, error = NULL WHERE id = ?")
-            .bind(now)
-            .bind(scan_id)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "UPDATE scans SET status = 'completed', finished_at = ?, error = NULL WHERE id = ?",
+        )
+        .bind(now)
+        .bind(scan_id)
+        .execute(&mut *tx)
+        .await?;
     }
     tx.commit().await?;
     Ok(())

@@ -95,12 +95,12 @@ pub fn like_pattern(q: &str) -> String {
 }
 
 pub fn parse_filter(scan_id: &str, raw: &RawQuery) -> Result<AnalyticsFilter, AppError> {
-    if let (Some(from), Some(to)) = (raw.from, raw.to) {
-        if from > to {
-            return Err(AppError::Unprocessable(
-                "The start of the date range must be before the end.".to_string(),
-            ));
-        }
+    if let (Some(from), Some(to)) = (raw.from, raw.to)
+        && from > to
+    {
+        return Err(AppError::Unprocessable(
+            "The start of the date range must be before the end.".to_string(),
+        ));
     }
 
     let members_only = match raw.author_scope.as_deref().unwrap_or("members") {
@@ -187,26 +187,38 @@ pub fn push_filters(
     reaction: bool,
 ) {
     if let Some(from) = f.from {
-        qb.push(format!(" AND {alias}.message_ts >= ")).push_bind(from);
+        qb.push(format!(" AND {alias}.message_ts >= "))
+            .push_bind(from);
     }
     if let Some(to) = f.to {
-        qb.push(format!(" AND {alias}.message_ts <= ")).push_bind(to);
+        qb.push(format!(" AND {alias}.message_ts <= "))
+            .push_bind(to);
     }
     if f.members_only {
-        let bot_col = if reaction { "reactor_is_bot" } else { "author_is_bot" };
-        let webhook_col = if reaction { "reactor_is_webhook" } else { "author_is_webhook" };
-        qb.push(format!(" AND {alias}.{bot_col} = 0 AND {alias}.{webhook_col} = 0"));
+        let bot_col = if reaction {
+            "reactor_is_bot"
+        } else {
+            "author_is_bot"
+        };
+        let webhook_col = if reaction {
+            "reactor_is_webhook"
+        } else {
+            "author_is_webhook"
+        };
+        qb.push(format!(
+            " AND {alias}.{bot_col} = 0 AND {alias}.{webhook_col} = 0"
+        ));
     }
     if let Some(channels_json) = &f.channels_json {
-        qb.push(format!(" AND {alias}.channel_id IN (SELECT value FROM json_each("))
-            .push_bind(channels_json.clone())
-            .push("))");
+        qb.push(format!(
+            " AND {alias}.channel_id IN (SELECT value FROM json_each("
+        ))
+        .push_bind(channels_json.clone())
+        .push("))");
     }
-    if reaction {
-        if let Some(reaction_type) = f.reaction_type {
-            qb.push(format!(" AND {alias}.reaction_type = "))
-                .push_bind(reaction_type);
-        }
+    if reaction && let Some(reaction_type) = f.reaction_type {
+        qb.push(format!(" AND {alias}.reaction_type = "))
+            .push_bind(reaction_type);
     }
 }
 
@@ -291,7 +303,10 @@ pub async fn load_sticker_meta(
     .bind(scan_id)
     .fetch_all(pool)
     .await?;
-    Ok(rows.into_iter().map(|r| (r.sticker_id.clone(), r)).collect())
+    Ok(rows
+        .into_iter()
+        .map(|r| (r.sticker_id.clone(), r))
+        .collect())
 }
 
 pub async fn load_user_meta(

@@ -1,11 +1,11 @@
 use anyhow::Context;
 use emote_analyzer::auth::oauth::OAuthClient;
+use emote_analyzer::build_app;
 use emote_analyzer::config::AppConfig;
 use emote_analyzer::db;
 use emote_analyzer::discord::DiscordApi;
 use emote_analyzer::scanner;
 use emote_analyzer::state::AppState;
-use emote_analyzer::build_app;
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -22,8 +22,11 @@ async fn main() -> anyhow::Result<()> {
         .await
         .context("failed to recover interrupted scans")?;
 
-    let discord = DiscordApi::new(config.discord_api_base.clone(), config.discord_bot_token.clone())
-        .context("failed to construct Discord HTTP client")?;
+    let discord = DiscordApi::new(
+        config.discord_api_base.clone(),
+        config.discord_bot_token.clone(),
+    )
+    .context("failed to construct Discord HTTP client")?;
 
     let oauth = match config.oauth_config_error() {
         None => match OAuthClient::from_config(discord.http().clone(), &config) {

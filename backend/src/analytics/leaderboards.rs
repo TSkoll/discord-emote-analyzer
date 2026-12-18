@@ -7,8 +7,8 @@ use crate::error::AppError;
 use crate::scanner::ScanRecord;
 
 use super::{
+    AnalyticsFilter, ChannelMetaRow, DAY_MS, EmojiMetaRow, StickerMetaRow, UserMetaRow,
     load_channel_meta, load_emoji_meta, load_sticker_meta, load_user_meta, push_filters,
-    AnalyticsFilter, ChannelMetaRow, EmojiMetaRow, StickerMetaRow, UserMetaRow, DAY_MS,
 };
 
 fn like_contains(value: &str, needle_lower: &str) -> bool {
@@ -48,7 +48,9 @@ pub struct EmojiListResponse {
     pub offset: i64,
 }
 
-fn fallback_emoji_parts(key: &str) -> (String, Option<String>, Option<String>, String, bool, String) {
+fn fallback_emoji_parts(
+    key: &str,
+) -> (String, Option<String>, Option<String>, String, bool, String) {
     if let Some(id) = key.strip_prefix("custom:") {
         (
             "custom".to_string(),
@@ -60,11 +62,24 @@ fn fallback_emoji_parts(key: &str) -> (String, Option<String>, Option<String>, S
         )
     } else {
         let display = key.strip_prefix("unicode:").unwrap_or(key).to_string();
-        ("unicode".to_string(), None, None, display, false, "unicode".to_string())
+        (
+            "unicode".to_string(),
+            None,
+            None,
+            display,
+            false,
+            "unicode".to_string(),
+        )
     }
 }
 
-fn emoji_row_from_meta(key: &str, meta: Option<&EmojiMetaRow>, count: i64, messages: i64, unique_users: i64) -> EmojiRow {
+fn emoji_row_from_meta(
+    key: &str,
+    meta: Option<&EmojiMetaRow>,
+    count: i64,
+    messages: i64,
+    unique_users: i64,
+) -> EmojiRow {
     match meta {
         Some(m) => EmojiRow {
             emoji_key: m.emoji_key.clone(),
@@ -82,7 +97,8 @@ fn emoji_row_from_meta(key: &str, meta: Option<&EmojiMetaRow>, count: i64, messa
             burst_count: None,
         },
         None => {
-            let (kind, custom_emoji_id, name, display, animated, source) = fallback_emoji_parts(key);
+            let (kind, custom_emoji_id, name, display, animated, source) =
+                fallback_emoji_parts(key);
             EmojiRow {
                 emoji_key: key.to_string(),
                 kind,
@@ -127,7 +143,8 @@ pub async fn emoji_leaderboard(
         qb.push_bind(&f.scan_id);
         push_filters(&mut qb, f, "r", true);
         qb.push(" GROUP BY r.emoji_key");
-        let aggs: Vec<(String, i64, i64, i64, i64, i64)> = qb.build_query_as().fetch_all(pool).await?;
+        let aggs: Vec<(String, i64, i64, i64, i64, i64)> =
+            qb.build_query_as().fetch_all(pool).await?;
         rows = aggs
             .into_iter()
             .map(|(key, cnt, normal, burst, msgs, users)| {
@@ -154,7 +171,9 @@ pub async fn emoji_leaderboard(
         let aggs: Vec<(String, i64, i64, i64)> = qb.build_query_as().fetch_all(pool).await?;
         rows = aggs
             .into_iter()
-            .map(|(key, cnt, msgs, users)| emoji_row_from_meta(&key, meta.get(&key), cnt, msgs, users))
+            .map(|(key, cnt, msgs, users)| {
+                emoji_row_from_meta(&key, meta.get(&key), cnt, msgs, users)
+            })
             .collect();
     }
 
@@ -213,8 +232,16 @@ pub async fn emoji_leaderboard(
                 .then_with(|| b.count.cmp(&a.count))
                 .then_with(|| name_key(a).cmp(&name_key(b)))
         }),
-        "name" => rows.sort_by(|a, b| name_key(a).cmp(&name_key(b)).then_with(|| b.count.cmp(&a.count))),
-        _ => rows.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| name_key(a).cmp(&name_key(b)))),
+        "name" => rows.sort_by(|a, b| {
+            name_key(a)
+                .cmp(&name_key(b))
+                .then_with(|| b.count.cmp(&a.count))
+        }),
+        _ => rows.sort_by(|a, b| {
+            b.count
+                .cmp(&a.count)
+                .then_with(|| name_key(a).cmp(&name_key(b)))
+        }),
     }
 
     let total = rows.len() as i64;
@@ -363,7 +390,9 @@ pub async fn emoji_detail(
 ) -> Result<EmojiDetailResponse, AppError> {
     let meta_map = load_emoji_meta(pool, &scan.id).await?;
     let Some(meta) = meta_map.get(emoji_key) else {
-        return Err(AppError::NotFound("Emoji not found in this snapshot.".to_string()));
+        return Err(AppError::NotFound(
+            "Emoji not found in this snapshot.".to_string(),
+        ));
     };
     let users = load_user_meta(pool, &scan.id).await?;
     let channels_meta: HashMap<String, ChannelMetaRow> = load_channel_meta(pool, &scan.id)
@@ -379,16 +408,23 @@ pub async fn emoji_detail(
         scope_qb.push_bind(&f.scan_id);
         push_filters(&mut scope_qb, f, "r", true);
     } else {
-        scope_qb.push("SELECT COALESCE(SUM(m.occurrences), 0) FROM message_emoji_usage m WHERE m.scan_id = ");
+        scope_qb.push(
+            "SELECT COALESCE(SUM(m.occurrences), 0) FROM message_emoji_usage m WHERE m.scan_id = ",
+        );
         scope_qb.push_bind(&f.scan_id);
         push_filters(&mut scope_qb, f, "m", false);
     }
     let scope_count: i64 = scope_qb.build_query_scalar().fetch_one(pool).await?;
 
-    let (count, normal_count, burst_count, messages, unique_users): (i64, Option<i64>, Option<i64>, i64, i64) =
-        if usage == "reactions" {
-            let mut qb = QueryBuilder::<Sqlite>::new(
-                r#"
+    let (count, normal_count, burst_count, messages, unique_users): (
+        i64,
+        Option<i64>,
+        Option<i64>,
+        i64,
+        i64,
+    ) = if usage == "reactions" {
+        let mut qb = QueryBuilder::<Sqlite>::new(
+            r#"
                 SELECT COUNT(*),
                        COALESCE(SUM(CASE WHEN r.reaction_type = 0 THEN 1 ELSE 0 END), 0),
                        COALESCE(SUM(CASE WHEN r.reaction_type = 1 THEN 1 ELSE 0 END), 0),
@@ -396,25 +432,25 @@ pub async fn emoji_detail(
                        COUNT(DISTINCT r.reactor_id)
                 FROM reaction_reactors r WHERE r.scan_id = 
                 "#,
-            );
-            qb.push_bind(&f.scan_id);
-            push_filters(&mut qb, f, "r", true);
-            qb.push(" AND r.emoji_key = ").push_bind(emoji_key);
-            let row: (i64, i64, i64, i64, i64) = qb.build_query_as().fetch_one(pool).await?;
-            (row.0, Some(row.1), Some(row.2), row.3, row.4)
-        } else {
-            let mut qb = QueryBuilder::<Sqlite>::new(
-                r#"
+        );
+        qb.push_bind(&f.scan_id);
+        push_filters(&mut qb, f, "r", true);
+        qb.push(" AND r.emoji_key = ").push_bind(emoji_key);
+        let row: (i64, i64, i64, i64, i64) = qb.build_query_as().fetch_one(pool).await?;
+        (row.0, Some(row.1), Some(row.2), row.3, row.4)
+    } else {
+        let mut qb = QueryBuilder::<Sqlite>::new(
+            r#"
                 SELECT COALESCE(SUM(m.occurrences), 0), COUNT(DISTINCT m.message_id), COUNT(DISTINCT m.author_id)
                 FROM message_emoji_usage m WHERE m.scan_id = 
                 "#,
-            );
-            qb.push_bind(&f.scan_id);
-            push_filters(&mut qb, f, "m", false);
-            qb.push(" AND m.emoji_key = ").push_bind(emoji_key);
-            let row: (i64, i64, i64) = qb.build_query_as().fetch_one(pool).await?;
-            (row.0, None, None, row.1, row.2)
-        };
+        );
+        qb.push_bind(&f.scan_id);
+        push_filters(&mut qb, f, "m", false);
+        qb.push(" AND m.emoji_key = ").push_bind(emoji_key);
+        let row: (i64, i64, i64) = qb.build_query_as().fetch_one(pool).await?;
+        (row.0, None, None, row.1, row.2)
+    };
 
     // Daily series for this entity.
     let mut series_qb = QueryBuilder::<Sqlite>::new("");
@@ -464,7 +500,9 @@ pub async fn emoji_detail(
     // Channel breakdown.
     let mut channel_qb = QueryBuilder::<Sqlite>::new("");
     if usage == "reactions" {
-        channel_qb.push("SELECT r.channel_id, COUNT(*) AS cnt FROM reaction_reactors r WHERE r.scan_id = ");
+        channel_qb.push(
+            "SELECT r.channel_id, COUNT(*) AS cnt FROM reaction_reactors r WHERE r.scan_id = ",
+        );
         channel_qb.push_bind(&f.scan_id);
         push_filters(&mut channel_qb, f, "r", true);
         channel_qb.push(" AND r.emoji_key = ").push_bind(emoji_key);
@@ -559,7 +597,12 @@ pub async fn sticker_leaderboard(
         .map(|(sticker_id, count, messages, unique_users)| {
             let (name, format_type, source, in_guild) = match meta.get(&sticker_id) {
                 Some(m) => (m.name.clone(), m.format_type, m.source.clone(), m.in_guild),
-                None => (format!("sticker-{sticker_id}"), 1, "other".to_string(), false),
+                None => (
+                    format!("sticker-{sticker_id}"),
+                    1,
+                    "other".to_string(),
+                    false,
+                ),
             };
             StickerRow {
                 sticker_id,
@@ -675,7 +718,9 @@ pub async fn sticker_detail(
 ) -> Result<StickerDetailResponse, AppError> {
     let meta_map = load_sticker_meta(pool, &scan.id).await?;
     let Some(meta) = meta_map.get(sticker_id) else {
-        return Err(AppError::NotFound("Sticker not found in this snapshot.".to_string()));
+        return Err(AppError::NotFound(
+            "Sticker not found in this snapshot.".to_string(),
+        ));
     };
     let users = load_user_meta(pool, &scan.id).await?;
     let channels_meta: HashMap<String, ChannelMetaRow> = load_channel_meta(pool, &scan.id)
@@ -684,7 +729,9 @@ pub async fn sticker_detail(
         .map(|c| (c.channel_id.clone(), c))
         .collect();
 
-    let mut scope_qb = QueryBuilder::<Sqlite>::new("SELECT COALESCE(SUM(s.occurrences), 0) FROM sticker_usage s WHERE s.scan_id = ");
+    let mut scope_qb = QueryBuilder::<Sqlite>::new(
+        "SELECT COALESCE(SUM(s.occurrences), 0) FROM sticker_usage s WHERE s.scan_id = ",
+    );
     scope_qb.push_bind(&f.scan_id);
     push_filters(&mut scope_qb, f, "s", false);
     let scope_count: i64 = scope_qb.build_query_scalar().fetch_one(pool).await?;
@@ -695,7 +742,8 @@ pub async fn sticker_detail(
     agg_qb.push_bind(&f.scan_id);
     push_filters(&mut agg_qb, f, "s", false);
     agg_qb.push(" AND s.sticker_id = ").push_bind(sticker_id);
-    let (count, messages, unique_users): (i64, i64, i64) = agg_qb.build_query_as().fetch_one(pool).await?;
+    let (count, messages, unique_users): (i64, i64, i64) =
+        agg_qb.build_query_as().fetch_one(pool).await?;
 
     let mut series_qb = QueryBuilder::<Sqlite>::new(
         "SELECT CAST(s.message_ts / 86400000 AS INTEGER) * 86400000 AS bucket, COALESCE(SUM(s.occurrences), 0) FROM sticker_usage s WHERE s.scan_id = ",
@@ -724,7 +772,9 @@ pub async fn sticker_detail(
     );
     channel_qb.push_bind(&f.scan_id);
     push_filters(&mut channel_qb, f, "s", false);
-    channel_qb.push(" AND s.sticker_id = ").push_bind(sticker_id);
+    channel_qb
+        .push(" AND s.sticker_id = ")
+        .push_bind(sticker_id);
     channel_qb.push(" GROUP BY s.channel_id ORDER BY cnt DESC, s.channel_id LIMIT 25");
     let channel_rows: Vec<(String, i64)> = channel_qb.build_query_as().fetch_all(pool).await?;
     let channels = channel_rows
@@ -924,7 +974,7 @@ pub async fn member_leaderboard(
                 .then_with(|| b.total_actions.cmp(&a.total_actions))
                 .then_with(|| display_key(a).cmp(&display_key(b)))
         }),
-        "name" => rows.sort_by(|a, b| display_key(a).cmp(&display_key(b))),
+        "name" => rows.sort_by_key(|a| display_key(a)),
         _ => rows.sort_by(|a, b| {
             b.total_actions
                 .cmp(&a.total_actions)
@@ -1031,7 +1081,9 @@ pub async fn channel_breakdown(
         .push_bind(&f.scan_id);
     push_filters(&mut users_qb, f, "s", false);
     users_qb
-        .push(" UNION SELECT r.channel_id, r.reactor_id FROM reaction_reactors r WHERE r.scan_id = ")
+        .push(
+            " UNION SELECT r.channel_id, r.reactor_id FROM reaction_reactors r WHERE r.scan_id = ",
+        )
         .push_bind(&f.scan_id);
     push_filters(&mut users_qb, f, "r", true);
     users_qb.push(")");
@@ -1102,7 +1154,7 @@ pub async fn channel_breakdown(
                 .cmp(&a.unique_members)
                 .then_with(|| name_of(a).cmp(&name_of(b)))
         }),
-        "name" => rows.sort_by(|a, b| name_of(a).cmp(&name_of(b))),
+        "name" => rows.sort_by_key(|a| name_of(a)),
         _ => rows.sort_by(|a, b| {
             b.total_actions
                 .cmp(&a.total_actions)

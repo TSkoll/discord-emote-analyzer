@@ -2,9 +2,9 @@ pub mod crypto;
 pub mod oauth;
 
 use axum::extract::{FromRequestParts, Query, State};
+use axum::http::StatusCode;
 use axum::http::header::{self, HeaderMap, HeaderValue, SET_COOKIE};
 use axum::http::request::Parts;
-use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -113,9 +113,8 @@ fn parse_cookie(headers: &HeaderMap, name: &str) -> Option<String> {
 }
 
 fn session_cookie_header(token: &str, max_age_secs: i64, secure: bool) -> String {
-    let mut cookie = format!(
-        "{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age_secs}"
-    );
+    let mut cookie =
+        format!("{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age_secs}");
     if secure {
         cookie.push_str("; Secure");
     }
@@ -151,7 +150,10 @@ async fn delete_session(state: &AppState, session_hash: &str) {
         .await;
 }
 
-async fn load_session_by_token(state: &AppState, raw_token: &str) -> Result<Option<SessionRow>, AppError> {
+async fn load_session_by_token(
+    state: &AppState,
+    raw_token: &str,
+) -> Result<Option<SessionRow>, AppError> {
     let hash = sha256_hex(raw_token);
     let row = sqlx::query_as::<_, SessionRow>(
         r#"
@@ -169,7 +171,10 @@ async fn load_session_by_token(state: &AppState, raw_token: &str) -> Result<Opti
 }
 
 /// Exchange the stored refresh token for a fresh access token and persist the rotated pair.
-async fn refresh_session_tokens(state: &AppState, session: &SessionRow) -> Result<String, AppError> {
+async fn refresh_session_tokens(
+    state: &AppState,
+    session: &SessionRow,
+) -> Result<String, AppError> {
     let oauth = state.oauth.as_ref().ok_or_else(|| {
         AppError::ServiceUnavailable("Discord OAuth is not configured on the server.".to_string())
     })?;
@@ -264,7 +269,11 @@ async fn fetch_user_guilds(
     Ok(guilds)
 }
 
-async fn store_memberships(state: &AppState, user_id: &str, guilds: &[PartialGuild]) -> Result<(), AppError> {
+async fn store_memberships(
+    state: &AppState,
+    user_id: &str,
+    guilds: &[PartialGuild],
+) -> Result<(), AppError> {
     let now = now_ms();
     let mut tx = state.db.begin().await?;
     sqlx::query("DELETE FROM user_guild_memberships WHERE user_id = ?")
@@ -300,10 +309,10 @@ async fn ensure_memberships_fresh(state: &AppState, session: &SessionRow) -> Res
             .fetch_optional(&state.db)
             .await?;
 
-    if let Some(refreshed_at) = refreshed_at {
-        if now_ms() - refreshed_at < ttl_ms {
-            return Ok(());
-        }
+    if let Some(refreshed_at) = refreshed_at
+        && now_ms() - refreshed_at < ttl_ms
+    {
+        return Ok(());
     }
 
     let guilds = fetch_user_guilds(state, session).await?;
@@ -314,13 +323,20 @@ async fn ensure_memberships_fresh(state: &AppState, session: &SessionRow) -> Res
 impl FromRequestParts<AppState> for AuthUser {
     type Rejection = AppError;
 
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
         let raw_token = parse_cookie(&parts.headers, SESSION_COOKIE).ok_or_else(|| {
             AppError::Unauthorized("Sign in with Discord to continue.".to_string())
         })?;
-        let session = load_session_by_token(state, &raw_token).await?.ok_or_else(|| {
-            AppError::Unauthorized("Your session is no longer valid. Please sign in again.".to_string())
-        })?;
+        let session = load_session_by_token(state, &raw_token)
+            .await?
+            .ok_or_else(|| {
+                AppError::Unauthorized(
+                    "Your session is no longer valid. Please sign in again.".to_string(),
+                )
+            })?;
 
         let now = now_ms();
         if session.expires_at <= now {
@@ -441,7 +457,10 @@ async fn callback(State(state): State<AppState>, Query(params): Query<CallbackPa
     if state.config.oauth_config_error().is_some() {
         return redirect_error("server_config");
     }
-    let (Some(oauth), Some(key)) = (state.oauth.as_ref(), state.config.token_encryption_key.as_ref()) else {
+    let (Some(oauth), Some(key)) = (
+        state.oauth.as_ref(),
+        state.config.token_encryption_key.as_ref(),
+    ) else {
         return redirect_error("server_config");
     };
     let (Some(code), Some(state_token)) = (params.code.as_deref(), params.state.as_deref()) else {
@@ -616,29 +635,27 @@ async fn logout(
     auth.require_csrf(&headers, &state)?;
 
     // Revoke the Discord token server-side before removing the local session.
-    if let (Some(oauth), Some(key)) = (state.oauth.as_ref(), state.config.token_encryption_key.as_ref()) {
+    if let (Some(oauth), Some(key)) = (
+        state.oauth.as_ref(),
+        state.config.token_encryption_key.as_ref(),
+    ) {
         let row: Option<(String, Option<String>)> = sqlx::query_as(
             "SELECT access_token_enc, refresh_token_enc FROM sessions WHERE id_hash = ?",
         )
         .bind(&auth.session_hash)
         .fetch_optional(&state.db)
         .await?;
-        if let Some((access_enc, _)) = row {
-            if let Ok(access_token) = decrypt_secret(key, &access_enc) {
-                if let Err(err) = oauth.revoke_token(&access_token).await {
-                    tracing::warn!(error = %err.summary(), "Discord token revocation failed during logout");
-                }
-            }
+        if let Some((access_enc, _)) = row
+            && let Ok(access_token) = decrypt_secret(key, &access_enc)
+            && let Err(err) = oauth.revoke_token(&access_token).await
+        {
+            tracing::warn!(error = %err.summary(), "Discord token revocation failed during logout");
         }
     }
 
     delete_session(&state, &auth.session_hash).await;
 
-    let mut response = (
-        StatusCode::OK,
-        Json(serde_json::json!({ "ok": true })),
-    )
-        .into_response();
+    let mut response = (StatusCode::OK, Json(serde_json::json!({ "ok": true }))).into_response();
     add_set_cookie(
         &mut response,
         &clear_session_cookie_header(state.config.cookie_secure),

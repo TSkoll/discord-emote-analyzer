@@ -2,8 +2,8 @@ use reqwest::Client;
 use url::Url;
 
 use crate::config::AppConfig;
-use crate::discord::models::{DiscordErrorBody, OAuthTokenResponse};
 use crate::discord::DiscordError;
+use crate::discord::models::{DiscordErrorBody, OAuthTokenResponse};
 
 #[derive(Clone)]
 pub struct OAuthClient {
@@ -41,7 +41,11 @@ impl OAuthClient {
         &self.redirect_uri
     }
 
-    pub fn authorization_url(&self, state: &str, code_challenge: &str) -> Result<String, DiscordError> {
+    pub fn authorization_url(
+        &self,
+        state: &str,
+        code_challenge: &str,
+    ) -> Result<String, DiscordError> {
         let mut url = Url::parse(&self.authorize_url)
             .map_err(|e| DiscordError::Transport(format!("invalid Discord authorize URL: {e}")))?;
         url.query_pairs_mut()
@@ -77,7 +81,10 @@ impl OAuthClient {
         parse_token_response(response).await
     }
 
-    pub async fn refresh_token(&self, refresh_token: &str) -> Result<OAuthTokenResponse, DiscordError> {
+    pub async fn refresh_token(
+        &self,
+        refresh_token: &str,
+    ) -> Result<OAuthTokenResponse, DiscordError> {
         let response = self
             .http
             .post(&self.token_url)
@@ -113,7 +120,9 @@ impl OAuthClient {
     }
 }
 
-async fn parse_token_response(response: reqwest::Response) -> Result<OAuthTokenResponse, DiscordError> {
+async fn parse_token_response(
+    response: reqwest::Response,
+) -> Result<OAuthTokenResponse, DiscordError> {
     let status = response.status();
     let body = response
         .text()
@@ -127,7 +136,9 @@ async fn parse_token_response(response: reqwest::Response) -> Result<OAuthTokenR
         Err(DiscordError::Api {
             status: status.as_u16(),
             code: parsed.code,
-            message: parsed.message.unwrap_or_else(|| "OAuth token request failed".to_string()),
+            message: parsed
+                .message
+                .unwrap_or_else(|| "OAuth token request failed".to_string()),
         })
     }
 }

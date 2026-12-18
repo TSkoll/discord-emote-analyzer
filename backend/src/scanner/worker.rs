@@ -7,15 +7,15 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 use crate::db::now_ms;
-use crate::discord::models::{DiscordMessage, DiscordUser, MessageReaction, StickerItem};
 use crate::discord::DiscordError;
+use crate::discord::models::{DiscordMessage, DiscordUser, MessageReaction, StickerItem};
 use crate::emoji::{
-    parse_message_emojis, reaction_lookup_segment, resolve_reaction_emoji, EmojiKind, ParsedEmoji,
-    ReactionEmojiInfo,
+    EmojiKind, ParsedEmoji, ReactionEmojiInfo, parse_message_emojis, reaction_lookup_segment,
+    resolve_reaction_emoji,
 };
 use crate::state::AppState;
 
-use super::{snowflake_from_ms, ScanRecord};
+use super::{ScanRecord, snowflake_from_ms};
 
 const PAGE_LIMIT: u8 = 100;
 const WARNING_MAX_LEN: usize = 300;
@@ -206,11 +206,11 @@ async fn process_channel(
                 continue;
             }
 
-            if let Some(date_from) = scan.date_from {
-                if ts < date_from {
-                    reached_date_from = true;
-                    break;
-                }
+            if let Some(date_from) = scan.date_from
+                && ts < date_from
+            {
+                reached_date_from = true;
+                break;
             }
 
             let message_id = message.id.clone();
@@ -275,7 +275,9 @@ async fn collect_message_facts(
     let mut warnings: Vec<FactWarning> = Vec::new();
     let mut reactions: Vec<ReactionData> = Vec::new();
     for reaction in message.reactions.clone().unwrap_or_default() {
-        if let Some(data) = collect_reaction(state, channel, &message.id, &reaction, &mut warnings).await? {
+        if let Some(data) =
+            collect_reaction(state, channel, &message.id, &reaction, &mut warnings).await?
+        {
             reactions.push(data);
         }
     }
@@ -420,14 +422,8 @@ async fn collect_reaction(
         }
     }
 
-    let normal_count = details
-        .as_ref()
-        .map(|d| d.normal)
-        .unwrap_or(fetched_normal);
-    let burst_count = details
-        .as_ref()
-        .map(|d| d.burst)
-        .unwrap_or(fetched_burst);
+    let normal_count = details.as_ref().map(|d| d.normal).unwrap_or(fetched_normal);
+    let burst_count = details.as_ref().map(|d| d.burst).unwrap_or(fetched_burst);
 
     let reactors: Vec<(DiscordUser, u8)> = reactors
         .into_iter()
@@ -519,6 +515,7 @@ async fn upsert_user_tx(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn insert_discovered_emoji_tx(
     tx: &mut Transaction<'_, Sqlite>,
     scan_id: &str,
@@ -781,7 +778,10 @@ async fn handle_channel_fetch_error(
             scan,
             channel,
             "not_found",
-            format!("Channel #{} no longer exists or is not accessible to the bot.", channel.name),
+            format!(
+                "Channel #{} no longer exists or is not accessible to the bot.",
+                channel.name
+            ),
         )
         .await;
     }
@@ -791,7 +791,10 @@ async fn handle_channel_fetch_error(
             scan,
             channel,
             "unsupported_channel",
-            format!("Channel #{} does not support message history retrieval.", channel.name),
+            format!(
+                "Channel #{} does not support message history retrieval.",
+                channel.name
+            ),
         )
         .await;
     }

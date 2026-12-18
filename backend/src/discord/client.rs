@@ -12,7 +12,8 @@ use super::models::{
     DiscordGuild, DiscordMessage, DiscordSticker, DiscordUser, PartialGuild,
 };
 
-const USER_AGENT: &str = "DiscordEmoteAnalyzer/0.1 (+https://github.com/local/discord-emote-analyzer)";
+const USER_AGENT: &str =
+    "DiscordEmoteAnalyzer/0.1 (+https://github.com/local/discord-emote-analyzer)";
 const MAX_ATTEMPTS: u32 = 8;
 
 #[derive(Debug, Default)]
@@ -101,7 +102,10 @@ fn parse_header_f64(resp: &reqwest::Response, name: &str) -> Option<f64> {
 }
 
 impl DiscordApi {
-    pub fn new(base_url: impl Into<String>, bot_token: Option<String>) -> Result<Self, DiscordError> {
+    pub fn new(
+        base_url: impl Into<String>,
+        bot_token: Option<String>,
+    ) -> Result<Self, DiscordError> {
         let http = Client::builder()
             .user_agent(USER_AGENT)
             .connect_timeout(Duration::from_secs(15))
@@ -125,12 +129,16 @@ impl DiscordApi {
     }
 
     fn require_bot(&self) -> Result<String, DiscordError> {
-        self.bot_token
-            .clone()
-            .ok_or_else(|| DiscordError::NotConfigured("DISCORD_BOT_TOKEN is not configured".into()))
+        self.bot_token.clone().ok_or_else(|| {
+            DiscordError::NotConfigured("DISCORD_BOT_TOKEN is not configured".into())
+        })
     }
 
-    async fn execute<F>(&self, bucket_key: &str, mut build: F) -> Result<reqwest::Response, DiscordError>
+    async fn execute<F>(
+        &self,
+        bucket_key: &str,
+        mut build: F,
+    ) -> Result<reqwest::Response, DiscordError>
     where
         F: FnMut() -> RequestBuilder,
     {
@@ -205,7 +213,8 @@ impl DiscordApi {
             if remaining == Some(0) && reset_after.is_some() {
                 state.remaining = Some(0);
                 state.reset_at = Some(
-                    Instant::now() + Duration::from_secs_f64(reset_after.unwrap_or(0.0).max(0.0))
+                    Instant::now()
+                        + Duration::from_secs_f64(reset_after.unwrap_or(0.0).max(0.0))
                         + Duration::from_millis(15),
                 );
             } else {
@@ -310,7 +319,10 @@ impl DiscordApi {
         .await
     }
 
-    pub async fn get_guild_channels(&self, guild_id: &str) -> Result<Vec<DiscordChannel>, DiscordError> {
+    pub async fn get_guild_channels(
+        &self,
+        guild_id: &str,
+    ) -> Result<Vec<DiscordChannel>, DiscordError> {
         self.get_bot_json(
             &format!("bot:guild:{guild_id}"),
             &format!("/guilds/{guild_id}/channels"),
@@ -319,7 +331,10 @@ impl DiscordApi {
         .await
     }
 
-    pub async fn get_guild_emojis(&self, guild_id: &str) -> Result<Vec<DiscordEmoji>, DiscordError> {
+    pub async fn get_guild_emojis(
+        &self,
+        guild_id: &str,
+    ) -> Result<Vec<DiscordEmoji>, DiscordError> {
         self.get_bot_json(
             &format!("bot:guild_emojis:{guild_id}"),
             &format!("/guilds/{guild_id}/emojis"),
@@ -328,7 +343,10 @@ impl DiscordApi {
         .await
     }
 
-    pub async fn get_guild_stickers(&self, guild_id: &str) -> Result<Vec<DiscordSticker>, DiscordError> {
+    pub async fn get_guild_stickers(
+        &self,
+        guild_id: &str,
+    ) -> Result<Vec<DiscordSticker>, DiscordError> {
         self.get_bot_json(
             &format!("bot:guild_stickers:{guild_id}"),
             &format!("/guilds/{guild_id}/stickers"),
@@ -337,7 +355,10 @@ impl DiscordApi {
         .await
     }
 
-    pub async fn get_active_threads(&self, guild_id: &str) -> Result<ActiveThreadsResponse, DiscordError> {
+    pub async fn get_active_threads(
+        &self,
+        guild_id: &str,
+    ) -> Result<ActiveThreadsResponse, DiscordError> {
         self.get_bot_json(
             &format!("bot:threads:{guild_id}"),
             &format!("/guilds/{guild_id}/threads/active"),
@@ -408,13 +429,24 @@ impl DiscordApi {
 
     // ---- OAuth user endpoints ----
 
-    pub async fn bearer_current_user(&self, access_token: &str) -> Result<DiscordUser, DiscordError> {
+    pub async fn bearer_current_user(
+        &self,
+        access_token: &str,
+    ) -> Result<DiscordUser, DiscordError> {
         self.get_bearer_json(access_token, "oauth:users:@me", "/users/@me", &[])
             .await
     }
 
-    pub async fn bearer_user_guilds(&self, access_token: &str) -> Result<Vec<PartialGuild>, DiscordError> {
-        self.get_bearer_json(access_token, "oauth:users:@me:guilds", "/users/@me/guilds", &[])
-            .await
+    pub async fn bearer_user_guilds(
+        &self,
+        access_token: &str,
+    ) -> Result<Vec<PartialGuild>, DiscordError> {
+        self.get_bearer_json(
+            access_token,
+            "oauth:users:@me:guilds",
+            "/users/@me/guilds",
+            &[],
+        )
+        .await
     }
 }

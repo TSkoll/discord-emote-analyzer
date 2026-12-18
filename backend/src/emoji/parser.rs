@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use unicode_segmentation::UnicodeSegmentation;
@@ -9,8 +9,9 @@ use unicode_segmentation::UnicodeSegmentation;
 use super::data::{emoji_data, normalize_unicode_sequence};
 use crate::discord::models::PartialEmoji;
 
-static CUSTOM_EMOJI_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"<(a)?:([A-Za-z0-9_~]+):(\d+)>").expect("valid custom emoji regex"));
+static CUSTOM_EMOJI_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"<(a)?:([A-Za-z0-9_~]+):(\d+)>").expect("valid custom emoji regex")
+});
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -148,7 +149,11 @@ fn add_emoji(
     map.insert(emoji.key.clone(), emoji);
 }
 
-fn scan_unicode_segment(text: &str, order: &mut Vec<String>, map: &mut HashMap<String, ParsedEmoji>) {
+fn scan_unicode_segment(
+    text: &str,
+    order: &mut Vec<String>,
+    map: &mut HashMap<String, ParsedEmoji>,
+) {
     let data = emoji_data();
     for grapheme in text.graphemes(true) {
         if let Some(info) = data.lookup_unicode(grapheme) {
@@ -305,7 +310,10 @@ mod tests {
         assert!(!keys.contains(&"custom:444"), "keys: {keys:?}");
         let fire_key = format!("unicode:{}", normalize_unicode_sequence("🔥"));
         let fire = parsed.iter().find(|e| e.key == fire_key).unwrap();
-        assert_eq!(fire.occurrences, 2, "unicode emoji still counted in code spans");
+        assert_eq!(
+            fire.occurrences, 2,
+            "unicode emoji still counted in code spans"
+        );
     }
 
     #[test]
@@ -344,7 +352,10 @@ mod tests {
             animated: None,
         };
         let info = resolve_reaction_emoji(&unicode).unwrap();
-        assert_eq!(info.key, format!("unicode:{}", normalize_unicode_sequence("🔥")));
+        assert_eq!(
+            info.key,
+            format!("unicode:{}", normalize_unicode_sequence("🔥"))
+        );
         assert_eq!(info.display, "🔥");
         assert!(reaction_lookup_segment(&unicode).is_some());
 

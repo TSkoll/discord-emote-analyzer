@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::auth::AuthUser;
 use crate::db::now_ms;
 use crate::error::AppError;
-use crate::models::{is_snowflake, UserProfile};
+use crate::models::{UserProfile, is_snowflake};
 use crate::scanner::{self, ScanRecord};
 use crate::state::AppState;
 
@@ -96,25 +96,28 @@ pub struct ScanListResponse {
     pub scans: Vec<ScanSummary>,
 }
 
-pub async fn build_scan_summary(pool: &SqlitePool, scan: ScanRecord) -> Result<ScanSummary, AppError> {
-    let creator: Option<(String, String, Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT id, username, global_name, avatar FROM users WHERE id = ?",
-    )
-    .bind(&scan.created_by_user_id)
-    .fetch_optional(pool)
-    .await?;
+pub async fn build_scan_summary(
+    pool: &SqlitePool,
+    scan: ScanRecord,
+) -> Result<ScanSummary, AppError> {
+    let creator: Option<(String, String, Option<String>, Option<String>)> =
+        sqlx::query_as("SELECT id, username, global_name, avatar FROM users WHERE id = ?")
+            .bind(&scan.created_by_user_id)
+            .fetch_optional(pool)
+            .await?;
     let (id, username, global_name, avatar) = creator.ok_or_else(|| {
-        AppError::internal(anyhow::anyhow!("scan creator {} is missing", scan.created_by_user_id))
+        AppError::internal(anyhow::anyhow!(
+            "scan creator {} is missing",
+            scan.created_by_user_id
+        ))
     })?;
     let channel_ids = match scan.channel_ids_json.as_deref() {
         Some(raw) => Some(serde_json::from_str::<Vec<String>>(raw).map_err(AppError::internal)?),
         None => None,
     };
-    let remaining = (scan.channels_total
-        - scan.channels_done
-        - scan.channels_skipped
-        - scan.channels_failed)
-        .max(0);
+    let remaining =
+        (scan.channels_total - scan.channels_done - scan.channels_skipped - scan.channels_failed)
+            .max(0);
 
     Ok(ScanSummary {
         id: scan.id,
@@ -152,7 +155,10 @@ pub async fn build_scan_summary(pool: &SqlitePool, scan: ScanRecord) -> Result<S
     })
 }
 
-async fn fetch_scan_detail(state: &AppState, scan_id: &str) -> Result<ScanDetailResponse, AppError> {
+async fn fetch_scan_detail(
+    state: &AppState,
+    scan_id: &str,
+) -> Result<ScanDetailResponse, AppError> {
     let scan = scanner::load_scan(&state.db, scan_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Scan not found.".to_string()))?;
@@ -195,12 +201,12 @@ async fn create_scan(
     if !is_snowflake(&guild_id) {
         return Err(AppError::BadRequest("Invalid server ID.".to_string()));
     }
-    if let (Some(from), Some(to)) = (body.date_from, body.date_to) {
-        if from > to {
-            return Err(AppError::Unprocessable(
-                "The start of the date range must be before the end.".to_string(),
-            ));
-        }
+    if let (Some(from), Some(to)) = (body.date_from, body.date_to)
+        && from > to
+    {
+        return Err(AppError::Unprocessable(
+            "The start of the date range must be before the end.".to_string(),
+        ));
     }
     if let Some(ids) = &body.channel_ids {
         if ids.is_empty() {
@@ -226,7 +232,8 @@ async fn create_scan(
     let scan_id = Uuid::new_v4().to_string();
     let Some(token) = state.scans.try_begin(&scan_id) else {
         return Err(AppError::Conflict(
-            "Another scan is already running. Wait for it to finish or cancel it first.".to_string(),
+            "Another scan is already running. Wait for it to finish or cancel it first."
+                .to_string(),
         ));
     };
 
@@ -276,11 +283,15 @@ async fn create_scan(
     Ok((StatusCode::CREATED, Json(detail)))
 }
 
-async fn list_scans(State(state): State<AppState>, auth: AuthUser) -> Result<Json<ScanListResponse>, AppError> {
+async fn list_scans(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<ScanListResponse>, AppError> {
     auth.require_admin()?;
-    let scans = sqlx::query_as::<_, ScanRecord>("SELECT * FROM scans ORDER BY created_at DESC, id DESC")
-        .fetch_all(&state.db)
-        .await?;
+    let scans =
+        sqlx::query_as::<_, ScanRecord>("SELECT * FROM scans ORDER BY created_at DESC, id DESC")
+            .fetch_all(&state.db)
+            .await?;
     let mut items = Vec::with_capacity(scans.len());
     for scan in scans {
         items.push(build_scan_summary(&state.db, scan).await?);
@@ -310,10 +321,14 @@ async fn cancel_scan(
         .await?
         .ok_or_else(|| AppError::NotFound("Scan not found.".to_string()))?;
     if scan.status != "queued" && scan.status != "running" {
-        return Err(AppError::Conflict("This scan is not currently running.".to_string()));
+        return Err(AppError::Conflict(
+            "This scan is not currently running.".to_string(),
+        ));
     }
     if !state.scans.cancel(&scan_id) {
-        return Err(AppError::Conflict("This scan is not currently active.".to_string()));
+        return Err(AppError::Conflict(
+            "This scan is not currently active.".to_string(),
+        ));
     }
     Ok(Json(fetch_scan_detail(&state, &scan_id).await?))
 }
@@ -337,7 +352,8 @@ async fn resume_scan(
     }
     let Some(token) = state.scans.try_begin(&scan_id) else {
         return Err(AppError::Conflict(
-            "Another scan is already running. Wait for it to finish or cancel it first.".to_string(),
+            "Another scan is already running. Wait for it to finish or cancel it first."
+                .to_string(),
         ));
     };
 
@@ -351,7 +367,9 @@ async fn resume_scan(
         Ok(result) if result.rows_affected() == 1 => {}
         Ok(_) => {
             state.scans.release(&scan_id);
-            return Err(AppError::Conflict("This scan can no longer be resumed.".to_string()));
+            return Err(AppError::Conflict(
+                "This scan can no longer be resumed.".to_string(),
+            ));
         }
         Err(err) => {
             state.scans.release(&scan_id);

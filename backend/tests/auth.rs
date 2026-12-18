@@ -47,8 +47,17 @@ async fn unauthenticated_requests_are_rejected() {
         "/api/guilds/100000000000000001/scan-setup",
     ] {
         let resp = env.get_anon(uri).await;
-        assert_eq!(resp.status, StatusCode::UNAUTHORIZED, "GET {uri}: {}", resp.body);
-        assert_eq!(resp.json["error"]["code"], "unauthenticated", "GET {uri}: {}", resp.body);
+        assert_eq!(
+            resp.status,
+            StatusCode::UNAUTHORIZED,
+            "GET {uri}: {}",
+            resp.body
+        );
+        assert_eq!(
+            resp.json["error"]["code"], "unauthenticated",
+            "GET {uri}: {}",
+            resp.body
+        );
     }
 
     let logout = env
@@ -64,15 +73,31 @@ async fn unauthenticated_requests_are_rejected() {
 #[tokio::test]
 async fn admin_login_returns_profile_and_allowlisted_guilds() {
     let env = setup_env().await;
-    seed_snapshot(&env, "snap-a", GUILD_A, "Alpha Server", "admin-1", "completed").await;
+    seed_snapshot(
+        &env,
+        "snap-a",
+        GUILD_A,
+        "Alpha Server",
+        "admin-1",
+        "completed",
+    )
+    .await;
 
     let admin = env.login_user("admin-1").await;
     let me = env.get("/api/auth/me", &admin).await;
     assert_eq!(me.status, StatusCode::OK);
     assert_eq!(me.json["user"]["id"], "admin-1");
     assert_eq!(me.json["is_admin"], true);
-    assert!(me.json["csrf_token"].as_str().map(|s| !s.is_empty()).unwrap_or(false));
-    assert!(!me.body.contains("access-"), "OAuth tokens must never be sent to the browser");
+    assert!(
+        me.json["csrf_token"]
+            .as_str()
+            .map(|s| !s.is_empty())
+            .unwrap_or(false)
+    );
+    assert!(
+        !me.body.contains("access-"),
+        "OAuth tokens must never be sent to the browser"
+    );
 
     let guilds = env.get("/api/guilds", &admin).await;
     assert_eq!(guilds.status, StatusCode::OK, "{}", guilds.body);
@@ -103,7 +128,10 @@ async fn oauth_callback_validates_issuer_state_and_scope() {
 
     // Denied authorization
     let denied = env.get_anon("/api/auth/callback?error=access_denied").await;
-    assert_eq!(denied.header("location"), Some("/login?error=access_denied"));
+    assert_eq!(
+        denied.header("location"),
+        Some("/login?error=access_denied")
+    );
 
     // Wrong issuer must fail without consuming the state, so the same state can still be used.
     let login = env.get_anon("/api/auth/login").await;
@@ -112,7 +140,10 @@ async fn oauth_callback_validates_issuer_state_and_scope() {
     let params: std::collections::HashMap<String, String> =
         authorize_url.query_pairs().into_owned().collect();
     let state = params.get("state").unwrap().clone();
-    assert_eq!(params.get("client_id").map(String::as_str), Some("client-id"));
+    assert_eq!(
+        params.get("client_id").map(String::as_str),
+        Some("client-id")
+    );
     assert_eq!(
         params.get("redirect_uri").map(String::as_str),
         Some("http://localhost:5173/api/auth/callback")
@@ -123,7 +154,10 @@ async fn oauth_callback_validates_issuer_state_and_scope() {
             "/api/auth/callback?code=whatever&state={state}&iss=https%3A%2F%2Fevil.example"
         ))
         .await;
-    assert_eq!(wrong_iss.header("location"), Some("/login?error=oauth_failed"));
+    assert_eq!(
+        wrong_iss.header("location"),
+        Some("/login?error=oauth_failed")
+    );
 
     let code = env.mock.issue_code("admin-1");
     let good = env
@@ -133,7 +167,11 @@ async fn oauth_callback_validates_issuer_state_and_scope() {
         .await;
     assert_eq!(good.status, StatusCode::SEE_OTHER);
     assert_eq!(good.header("location"), Some("/"));
-    assert!(good.header("set-cookie").unwrap().starts_with("eva_session="));
+    assert!(
+        good.header("set-cookie")
+            .unwrap()
+            .starts_with("eva_session=")
+    );
 
     // State is single-use.
     let replay = env
@@ -141,7 +179,10 @@ async fn oauth_callback_validates_issuer_state_and_scope() {
             "/api/auth/callback?code={code}&state={state}&iss=https%3A%2F%2Fdiscord.com"
         ))
         .await;
-    assert_eq!(replay.header("location"), Some("/login?error=invalid_state"));
+    assert_eq!(
+        replay.header("location"),
+        Some("/login?error=invalid_state")
+    );
 
     // Missing guilds scope is rejected.
     env.mock.set_oauth_scope("identify");
@@ -158,8 +199,19 @@ async fn oauth_callback_validates_issuer_state_and_scope() {
             "/api/auth/callback?code={code2}&state={state2}&iss=https%3A%2F%2Fdiscord.com"
         ))
         .await;
-    assert_eq!(missing_scope.header("location"), Some("/login?error=missing_scope"));
-    assert!(!env.mock.state.inner.lock().unwrap().revoked_tokens.is_empty());
+    assert_eq!(
+        missing_scope.header("location"),
+        Some("/login?error=missing_scope")
+    );
+    assert!(
+        !env.mock
+            .state
+            .inner
+            .lock()
+            .unwrap()
+            .revoked_tokens
+            .is_empty()
+    );
 }
 
 #[tokio::test]
@@ -228,9 +280,33 @@ async fn csrf_and_origin_are_required_for_admin_mutations() {
 #[tokio::test]
 async fn viewers_have_read_only_access_to_completed_snapshots_of_their_guilds() {
     let env = setup_env().await;
-    seed_snapshot(&env, "snap-a", GUILD_A, "Alpha Server", "admin-1", "completed").await;
-    seed_snapshot(&env, "snap-b", GUILD_B, "Beta Server", "admin-1", "completed").await;
-    seed_snapshot(&env, "snap-a-live", GUILD_A, "Alpha Server", "admin-1", "running").await;
+    seed_snapshot(
+        &env,
+        "snap-a",
+        GUILD_A,
+        "Alpha Server",
+        "admin-1",
+        "completed",
+    )
+    .await;
+    seed_snapshot(
+        &env,
+        "snap-b",
+        GUILD_B,
+        "Beta Server",
+        "admin-1",
+        "completed",
+    )
+    .await;
+    seed_snapshot(
+        &env,
+        "snap-a-live",
+        GUILD_A,
+        "Alpha Server",
+        "admin-1",
+        "running",
+    )
+    .await;
 
     let member = env.login_user("member-a").await;
     let me = env.get("/api/auth/me", &member).await;
@@ -244,7 +320,10 @@ async fn viewers_have_read_only_access_to_completed_snapshots_of_their_guilds() 
     assert_eq!(items[0]["role"], "viewer");
     assert_eq!(items[0]["snapshot_count"], 1);
     assert_eq!(items[0]["latest_snapshot_id"], "snap-a");
-    assert!(items[0]["active_scan_id"].is_null(), "viewers never see live scan state");
+    assert!(
+        items[0]["active_scan_id"].is_null(),
+        "viewers never see live scan state"
+    );
 
     let snapshots = env.get("/api/snapshots", &member).await;
     assert_eq!(snapshots.status, StatusCode::OK);
@@ -268,20 +347,37 @@ async fn viewers_have_read_only_access_to_completed_snapshots_of_their_guilds() 
         "/api/snapshots/does-not-exist/summary",
     ] {
         let resp = env.get(uri, &member).await;
-        assert_eq!(resp.status, StatusCode::NOT_FOUND, "GET {uri}: {}", resp.body);
+        assert_eq!(
+            resp.status,
+            StatusCode::NOT_FOUND,
+            "GET {uri}: {}",
+            resp.body
+        );
     }
 
     // Viewer is denied every admin-only endpoint, even with valid CSRF headers.
-    assert_eq!(env.get("/api/scans", &member).await.status, StatusCode::FORBIDDEN);
-    assert_eq!(env.get("/api/scans/snap-a", &member).await.status, StatusCode::FORBIDDEN);
     assert_eq!(
-        env.get(&format!("/api/guilds/{GUILD_A}/scan-setup"), &member).await.status,
+        env.get("/api/scans", &member).await.status,
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        env.post_viewer(&format!("/api/guilds/{GUILD_A}/scans"), serde_json::json!({}), &member)
+        env.get("/api/scans/snap-a", &member).await.status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        env.get(&format!("/api/guilds/{GUILD_A}/scan-setup"), &member)
             .await
             .status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        env.post_viewer(
+            &format!("/api/guilds/{GUILD_A}/scans"),
+            serde_json::json!({}),
+            &member
+        )
+        .await
+        .status,
         StatusCode::FORBIDDEN
     );
     assert_eq!(
@@ -306,8 +402,18 @@ async fn viewers_have_read_only_access_to_completed_snapshots_of_their_guilds() 
     let snaps_b = env.get("/api/snapshots", &member_b).await;
     assert_eq!(snaps_b.json["snapshots"].as_array().unwrap().len(), 1);
     assert_eq!(snaps_b.json["snapshots"][0]["id"], "snap-b");
-    assert_eq!(env.get("/api/snapshots/snap-a/summary", &member_b).await.status, StatusCode::NOT_FOUND);
-    assert_eq!(env.get("/api/snapshots/snap-b/summary", &member_b).await.status, StatusCode::OK);
+    assert_eq!(
+        env.get("/api/snapshots/snap-a/summary", &member_b)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        env.get("/api/snapshots/snap-b/summary", &member_b)
+            .await
+            .status,
+        StatusCode::OK
+    );
 
     // Outsiders see no guilds and no snapshots.
     let outsider = env.login_user("outsider").await;
@@ -325,7 +431,12 @@ async fn viewers_have_read_only_access_to_completed_snapshots_of_their_guilds() 
             .len(),
         0
     );
-    assert_eq!(env.get("/api/snapshots/snap-a/summary", &outsider).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        env.get("/api/snapshots/snap-a/summary", &outsider)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
 
     // Admins can inspect completed snapshots and manage/list all scans (including incomplete).
     let admin = env.login_user("admin-1").await;
@@ -334,10 +445,15 @@ async fn viewers_have_read_only_access_to_completed_snapshots_of_their_guilds() 
     let admin_scans = env.get("/api/scans", &admin).await;
     assert_eq!(admin_scans.status, StatusCode::OK);
     assert_eq!(admin_scans.json["scans"].as_array().unwrap().len(), 3);
-    assert_eq!(env.get("/api/scans/snap-a-live", &admin).await.status, StatusCode::OK);
+    assert_eq!(
+        env.get("/api/scans/snap-a-live", &admin).await.status,
+        StatusCode::OK
+    );
     // But incomplete scan data is still not exposed through snapshot analytics, even to admins.
     assert_eq!(
-        env.get("/api/snapshots/snap-a-live/summary", &admin).await.status,
+        env.get("/api/snapshots/snap-a-live/summary", &admin)
+            .await
+            .status,
         StatusCode::NOT_FOUND
     );
 }
@@ -357,10 +473,23 @@ async fn memberships_refresh_tokens_refresh_and_access_is_revoked_after_leaving(
     });
     env.mock.add_oauth_user(&human_user("member-a", "Member A"));
     env.mock.set_user_guilds("member-a", &[GUILD_A]);
-    seed_snapshot(&env, "snap-a", GUILD_A, "Alpha Server", "admin-1", "completed").await;
+    seed_snapshot(
+        &env,
+        "snap-a",
+        GUILD_A,
+        "Alpha Server",
+        "admin-1",
+        "completed",
+    )
+    .await;
 
     let member = env.login_user("member-a").await;
-    assert_eq!(env.get("/api/snapshots/snap-a/summary", &member).await.status, StatusCode::OK);
+    assert_eq!(
+        env.get("/api/snapshots/snap-a/summary", &member)
+            .await
+            .status,
+        StatusCode::OK
+    );
 
     // Force the stored access token to look expired. The backend must refresh it with the
     // refresh token and continue serving the request.
@@ -371,7 +500,12 @@ async fn memberships_refresh_tokens_refresh_and_access_is_revoked_after_leaving(
         .await
         .unwrap();
     let after_refresh = env.get("/api/snapshots/snap-a/summary", &member).await;
-    assert_eq!(after_refresh.status, StatusCode::OK, "{}", after_refresh.body);
+    assert_eq!(
+        after_refresh.status,
+        StatusCode::OK,
+        "{}",
+        after_refresh.body
+    );
     assert!(
         env.mock.state.inner.lock().unwrap().token_counter > before_counter,
         "refresh token should have been exchanged"
@@ -403,13 +537,24 @@ async fn logout_requires_csrf_revokes_discord_token_and_clears_cookie() {
     let env = setup_env().await;
     let admin = env.login_user("admin-1").await;
 
-    let logout = env.post_admin("/api/auth/logout", serde_json::json!({}), &admin).await;
+    let logout = env
+        .post_admin("/api/auth/logout", serde_json::json!({}), &admin)
+        .await;
     assert_eq!(logout.status, StatusCode::OK, "{}", logout.body);
     assert_eq!(logout.json["ok"], true);
     let set_cookie = logout.header("set-cookie").unwrap_or("");
-    assert!(set_cookie.contains("Max-Age=0"), "cookie not cleared: {set_cookie}");
     assert!(
-        !env.mock.state.inner.lock().unwrap().revoked_tokens.is_empty(),
+        set_cookie.contains("Max-Age=0"),
+        "cookie not cleared: {set_cookie}"
+    );
+    assert!(
+        !env.mock
+            .state
+            .inner
+            .lock()
+            .unwrap()
+            .revoked_tokens
+            .is_empty(),
         "Discord token should be revoked on logout"
     );
 

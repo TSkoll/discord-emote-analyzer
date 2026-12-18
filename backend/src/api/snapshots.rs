@@ -4,15 +4,15 @@ use axum::{Json, Router};
 use serde::Serialize;
 
 use crate::analytics::leaderboards::{
-    channel_breakdown, emoji_detail, emoji_leaderboard, inventory, member_leaderboard,
-    sticker_detail, sticker_leaderboard, ChannelListResponse, EmojiDetailResponse,
-    EmojiListResponse, InventoryResponse, MemberListResponse, StickerDetailResponse,
-    StickerListResponse,
+    ChannelListResponse, EmojiDetailResponse, EmojiListResponse, InventoryResponse,
+    MemberListResponse, StickerDetailResponse, StickerListResponse, channel_breakdown,
+    emoji_detail, emoji_leaderboard, inventory, member_leaderboard, sticker_detail,
+    sticker_leaderboard,
 };
 use crate::analytics::summary::{
-    snapshot_summary, snapshot_timeseries, SnapshotSummaryResponse, TimeseriesResponse,
+    SnapshotSummaryResponse, TimeseriesResponse, snapshot_summary, snapshot_timeseries,
 };
-use crate::analytics::{parse_filter, RawQuery};
+use crate::analytics::{RawQuery, parse_filter};
 use crate::auth::AuthUser;
 use crate::error::AppError;
 use crate::scanner::{self, ScanRecord};
@@ -138,7 +138,9 @@ async fn timeseries(
     let scan = accessible_completed_snapshot(&state, &auth, &snapshot_id).await?;
     let filter = parse_filter(&scan.id, &raw)?;
     let granularity = filter.granularity(raw.granularity.as_deref())?;
-    Ok(Json(snapshot_timeseries(&state.db, &scan, &filter, granularity).await?))
+    Ok(Json(
+        snapshot_timeseries(&state.db, &scan, &filter, granularity).await?,
+    ))
 }
 
 async fn emojis(
@@ -150,7 +152,9 @@ async fn emojis(
     let scan = accessible_completed_snapshot(&state, &auth, &snapshot_id).await?;
     let filter = parse_filter(&scan.id, &raw)?;
     let usage = filter.emoji_kind(raw.kind.as_deref())?;
-    Ok(Json(emoji_leaderboard(&state.db, &scan, &filter, usage).await?))
+    Ok(Json(
+        emoji_leaderboard(&state.db, &scan, &filter, usage).await?,
+    ))
 }
 
 async fn emoji_detail_handler(
@@ -168,7 +172,9 @@ async fn emoji_detail_handler(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .ok_or_else(|| AppError::Unprocessable("emoji_key is required.".to_string()))?;
-    Ok(Json(emoji_detail(&state.db, &scan, &filter, emoji_key, usage).await?))
+    Ok(Json(
+        emoji_detail(&state.db, &scan, &filter, emoji_key, usage).await?,
+    ))
 }
 
 async fn stickers(
@@ -196,7 +202,9 @@ async fn sticker_detail_handler(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .ok_or_else(|| AppError::Unprocessable("sticker_id is required.".to_string()))?;
-    Ok(Json(sticker_detail(&state.db, &scan, &filter, sticker_id).await?))
+    Ok(Json(
+        sticker_detail(&state.db, &scan, &filter, sticker_id).await?,
+    ))
 }
 
 async fn members(
@@ -238,9 +246,15 @@ pub fn router() -> Router<AppState> {
         .route("/snapshots/{snapshot_id}/summary", get(summary))
         .route("/snapshots/{snapshot_id}/timeseries", get(timeseries))
         .route("/snapshots/{snapshot_id}/emojis", get(emojis))
-        .route("/snapshots/{snapshot_id}/emojis/detail", get(emoji_detail_handler))
+        .route(
+            "/snapshots/{snapshot_id}/emojis/detail",
+            get(emoji_detail_handler),
+        )
         .route("/snapshots/{snapshot_id}/stickers", get(stickers))
-        .route("/snapshots/{snapshot_id}/stickers/detail", get(sticker_detail_handler))
+        .route(
+            "/snapshots/{snapshot_id}/stickers/detail",
+            get(sticker_detail_handler),
+        )
         .route("/snapshots/{snapshot_id}/members", get(members))
         .route("/snapshots/{snapshot_id}/channels", get(channels))
         .route("/snapshots/{snapshot_id}/inventory", get(inventory_handler))

@@ -12,9 +12,9 @@ pub mod state;
 
 use std::path::PathBuf;
 
-use axum::http::{header, HeaderValue, StatusCode};
-use axum::routing::get;
 use axum::Router;
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::routing::get;
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::TraceLayer;

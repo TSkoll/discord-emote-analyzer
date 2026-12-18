@@ -54,7 +54,10 @@ impl EmojiData {
             if status == "component" {
                 continue;
             }
-            if !matches!(status, "fully-qualified" | "minimally-qualified" | "unqualified") {
+            if !matches!(
+                status,
+                "fully-qualified" | "minimally-qualified" | "unqualified"
+            ) {
                 continue;
             }
 
@@ -122,7 +125,11 @@ mod tests {
     #[test]
     fn loads_unicode_emoji_data() {
         let data = emoji_data();
-        assert!(data.len() > 3000, "expected thousands of emoji sequences, got {}", data.len());
+        assert!(
+            data.len() > 3000,
+            "expected thousands of emoji sequences, got {}",
+            data.len()
+        );
         let fire = data.lookup_unicode("🔥").expect("fire emoji");
         assert_eq!(fire.name, "fire");
         assert!(data.lookup_unicode("❤️").is_some());

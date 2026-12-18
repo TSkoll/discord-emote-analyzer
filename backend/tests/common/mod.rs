@@ -13,7 +13,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use http_body_util::BodyExt;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tempfile::TempDir;
 use tower::ServiceExt;
 use url::Url;
@@ -22,8 +22,8 @@ use emote_analyzer::auth::oauth::OAuthClient;
 use emote_analyzer::build_app;
 use emote_analyzer::config::AppConfig;
 use emote_analyzer::db;
-use emote_analyzer::discord::models::*;
 use emote_analyzer::discord::DiscordApi;
+use emote_analyzer::discord::models::*;
 use emote_analyzer::state::AppState;
 
 // ---------------------------------------------------------------------------
@@ -84,7 +84,9 @@ impl MockHandle {
     }
 
     pub fn set_rate_limit_messages(&self, times: usize) {
-        self.state.rate_limit_messages.store(times, Ordering::SeqCst);
+        self.state
+            .rate_limit_messages
+            .store(times, Ordering::SeqCst);
     }
 
     pub fn forbid_channel(&self, channel_id: &str) {
@@ -393,7 +395,11 @@ async fn api_active_threads(
         return resp;
     }
     let data = state.inner.lock().unwrap();
-    let threads = data.active_threads.get(&guild_id).cloned().unwrap_or_default();
+    let threads = data
+        .active_threads
+        .get(&guild_id)
+        .cloned()
+        .unwrap_or_default();
     Json(json!({ "threads": threads, "members": [] })).into_response()
 }
 
@@ -406,7 +412,11 @@ async fn api_archived_threads(
         return resp;
     }
     let data = state.inner.lock().unwrap();
-    let threads = data.archived_threads.get(&channel_id).cloned().unwrap_or_default();
+    let threads = data
+        .archived_threads
+        .get(&channel_id)
+        .cloned()
+        .unwrap_or_default();
     Json(json!({ "threads": threads, "members": [], "has_more": false })).into_response()
 }
 
@@ -437,10 +447,8 @@ async fn api_channel_messages(
             Json(json!({ "message": "You are being rate limited.", "retry_after": 0.05, "global": false })),
         )
             .into_response();
-        resp.headers_mut().insert(
-            "x-ratelimit-remaining",
-            "0".parse().unwrap(),
-        );
+        resp.headers_mut()
+            .insert("x-ratelimit-remaining", "0".parse().unwrap());
         return resp;
     }
 
@@ -449,7 +457,12 @@ async fn api_channel_messages(
         tokio::time::sleep(Duration::from_millis(delay)).await;
     }
 
-    if state.forbidden_channels.lock().unwrap().contains(&channel_id) {
+    if state
+        .forbidden_channels
+        .lock()
+        .unwrap()
+        .contains(&channel_id)
+    {
         return mock_error(StatusCode::FORBIDDEN, 50001, "Missing Access");
     }
 
@@ -518,8 +531,10 @@ fn issue_tokens(data: &mut MockData, user_id: &str) -> OAuthTokenResponse {
     let n = data.token_counter;
     let access = format!("access-{user_id}-{n}");
     let refresh = format!("refresh-{user_id}-{n}");
-    data.access_tokens.insert(access.clone(), user_id.to_string());
-    data.refresh_tokens.insert(refresh.clone(), user_id.to_string());
+    data.access_tokens
+        .insert(access.clone(), user_id.to_string());
+    data.refresh_tokens
+        .insert(refresh.clone(), user_id.to_string());
     OAuthTokenResponse {
         access_token: access,
         token_type: "Bearer".to_string(),
@@ -539,7 +554,11 @@ async fn oauth_token(
             let Some(code) = form.get("code") else {
                 return mock_error(StatusCode::BAD_REQUEST, 0, "missing code");
             };
-            if form.get("code_verifier").map(|s| s.is_empty()).unwrap_or(true) {
+            if form
+                .get("code_verifier")
+                .map(|s| s.is_empty())
+                .unwrap_or(true)
+            {
                 return mock_error(StatusCode::BAD_REQUEST, 0, "missing code_verifier");
             }
             let Some(user_id) = data.auth_codes.remove(code) else {
@@ -596,15 +615,27 @@ pub async fn spawn_mock() -> MockHandle {
         .route("/api/v10/users/@me", get(api_me))
         .route("/api/v10/users/@me/guilds", get(api_me_guilds))
         .route("/api/v10/guilds/{guild_id}", get(api_get_guild))
-        .route("/api/v10/guilds/{guild_id}/channels", get(api_guild_channels))
+        .route(
+            "/api/v10/guilds/{guild_id}/channels",
+            get(api_guild_channels),
+        )
         .route("/api/v10/guilds/{guild_id}/emojis", get(api_guild_emojis))
-        .route("/api/v10/guilds/{guild_id}/stickers", get(api_guild_stickers))
-        .route("/api/v10/guilds/{guild_id}/threads/active", get(api_active_threads))
+        .route(
+            "/api/v10/guilds/{guild_id}/stickers",
+            get(api_guild_stickers),
+        )
+        .route(
+            "/api/v10/guilds/{guild_id}/threads/active",
+            get(api_active_threads),
+        )
         .route(
             "/api/v10/channels/{channel_id}/threads/archived/public",
             get(api_archived_threads),
         )
-        .route("/api/v10/channels/{channel_id}/messages", get(api_channel_messages))
+        .route(
+            "/api/v10/channels/{channel_id}/messages",
+            get(api_channel_messages),
+        )
         .route(
             "/api/v10/channels/{channel_id}/messages/{message_id}/reactions/{emoji}",
             get(api_reaction_users),
@@ -763,9 +794,18 @@ impl TestEnv {
         let location = login.header("location").expect("login Location header");
         let url = Url::parse(location).expect("valid authorize URL");
         let params: HashMap<String, String> = url.query_pairs().into_owned().collect();
-        assert_eq!(params.get("response_type").map(String::as_str), Some("code"));
-        assert_eq!(params.get("scope").map(String::as_str), Some("identify guilds"));
-        assert_eq!(params.get("code_challenge_method").map(String::as_str), Some("S256"));
+        assert_eq!(
+            params.get("response_type").map(String::as_str),
+            Some("code")
+        );
+        assert_eq!(
+            params.get("scope").map(String::as_str),
+            Some("identify guilds")
+        );
+        assert_eq!(
+            params.get("code_challenge_method").map(String::as_str),
+            Some("S256")
+        );
         assert!(params.contains_key("code_challenge"));
         let state = params.get("state").expect("state param").clone();
 
@@ -782,7 +822,11 @@ impl TestEnv {
             callback.body
         );
         let location = callback.header("location").unwrap_or("");
-        assert_eq!(location, "/", "callback should land on the app; body: {}", callback.body);
+        assert_eq!(
+            location, "/",
+            "callback should land on the app; body: {}",
+            callback.body
+        );
         let set_cookie = callback
             .header("set-cookie")
             .expect("Set-Cookie header from callback");
@@ -792,10 +836,20 @@ impl TestEnv {
         assert!(set_cookie.contains("SameSite=Lax"));
 
         let me = self
-            .request(Method::GET, "/api/auth/me", None, Some(&cookie_pair), None, None)
+            .request(
+                Method::GET,
+                "/api/auth/me",
+                None,
+                Some(&cookie_pair),
+                None,
+                None,
+            )
             .await;
         assert_eq!(me.status, StatusCode::OK, "me failed: {}", me.body);
-        let csrf = me.json["csrf_token"].as_str().expect("csrf token").to_string();
+        let csrf = me.json["csrf_token"]
+            .as_str()
+            .expect("csrf token")
+            .to_string();
         assert_eq!(me.json["user"]["id"].as_str(), Some(user_id));
 
         Session {
@@ -835,8 +889,11 @@ pub async fn spawn_env(options: TestEnvOptions) -> TestEnv {
         discord_oauth_revoke_url: format!("{}/api/oauth2/token/revoke", mock.base_url),
     };
 
-    let discord = DiscordApi::new(config.discord_api_base.clone(), config.discord_bot_token.clone())
-        .unwrap();
+    let discord = DiscordApi::new(
+        config.discord_api_base.clone(),
+        config.discord_bot_token.clone(),
+    )
+    .unwrap();
     let oauth = OAuthClient::from_config(discord.http().clone(), &config).ok();
     let state = AppState::new(config, pool, discord, oauth);
     let app = build_app(state.clone(), None);
@@ -883,7 +940,13 @@ pub fn category_channel(id: &str, name: &str, position: i64) -> DiscordChannel {
     }
 }
 
-pub fn guild_channel(id: &str, kind: i64, name: &str, parent_id: Option<&str>, position: i64) -> DiscordChannel {
+pub fn guild_channel(
+    id: &str,
+    kind: i64,
+    name: &str,
+    parent_id: Option<&str>,
+    position: i64,
+) -> DiscordChannel {
     DiscordChannel {
         id: id.to_string(),
         kind,
@@ -894,7 +957,13 @@ pub fn guild_channel(id: &str, kind: i64, name: &str, parent_id: Option<&str>, p
     }
 }
 
-pub fn thread_channel(id: &str, kind: i64, name: &str, parent_id: &str, archive_timestamp: &str) -> DiscordChannel {
+pub fn thread_channel(
+    id: &str,
+    kind: i64,
+    name: &str,
+    parent_id: &str,
+    archive_timestamp: &str,
+) -> DiscordChannel {
     DiscordChannel {
         id: id.to_string(),
         kind,

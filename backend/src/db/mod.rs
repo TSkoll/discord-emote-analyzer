@@ -1,8 +1,8 @@
 use std::str::FromStr;
 use std::time::Duration;
 
-use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 use sqlx::SqlitePool;
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now()
@@ -21,10 +21,10 @@ fn ensure_sqlite_parent(database_url: &str) -> anyhow::Result<()> {
         return Ok(());
     }
     let path = std::path::Path::new(path_part);
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent)?;
-        }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)?;
     }
     Ok(())
 }
@@ -54,10 +54,10 @@ pub async fn connect(database_url: &str) -> anyhow::Result<SqlitePool> {
 /// Connect to a database file directly. Used by tests and available for tooling that
 /// already has a filesystem path rather than a SQLite URL.
 pub async fn connect_file(path: &std::path::Path) -> anyhow::Result<SqlitePool> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent)?;
-        }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)?;
     }
     let options = SqliteConnectOptions::new()
         .filename(path)

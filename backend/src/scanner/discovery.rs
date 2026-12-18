@@ -4,9 +4,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::db::now_ms;
 use crate::discord::models::{
-    channel_kind_name, is_message_root_channel, is_thread, is_thread_container, DiscordChannel,
-    DiscordEmoji, DiscordSticker, CHANNEL_GUILD_ANNOUNCEMENT, CHANNEL_GUILD_CATEGORY,
-    CHANNEL_GUILD_FORUM, CHANNEL_GUILD_MEDIA, CHANNEL_GUILD_TEXT,
+    CHANNEL_GUILD_ANNOUNCEMENT, CHANNEL_GUILD_CATEGORY, CHANNEL_GUILD_FORUM, CHANNEL_GUILD_MEDIA,
+    CHANNEL_GUILD_TEXT, DiscordChannel, DiscordEmoji, DiscordSticker, channel_kind_name,
+    is_message_root_channel, is_thread, is_thread_container,
 };
 use crate::state::AppState;
 
@@ -35,7 +35,12 @@ struct Warning {
     message: String,
 }
 
-fn add_warning(warnings: &mut Vec<Warning>, channel_id: Option<&str>, code: &'static str, message: String) {
+fn add_warning(
+    warnings: &mut Vec<Warning>,
+    channel_id: Option<&str>,
+    code: &'static str,
+    message: String,
+) {
     warnings.push(Warning {
         channel_id: channel_id.map(ToOwned::to_owned),
         code,
@@ -46,10 +51,7 @@ fn add_warning(warnings: &mut Vec<Warning>, channel_id: Option<&str>, code: &'st
 fn can_have_threads(kind: i64) -> bool {
     matches!(
         kind,
-        CHANNEL_GUILD_TEXT
-            | CHANNEL_GUILD_ANNOUNCEMENT
-            | CHANNEL_GUILD_FORUM
-            | CHANNEL_GUILD_MEDIA
+        CHANNEL_GUILD_TEXT | CHANNEL_GUILD_ANNOUNCEMENT | CHANNEL_GUILD_FORUM | CHANNEL_GUILD_MEDIA
     )
 }
 
@@ -117,7 +119,12 @@ pub async fn discover_and_store(
     let categories: HashMap<String, String> = guild_channels
         .iter()
         .filter(|c| c.kind == CHANNEL_GUILD_CATEGORY)
-        .map(|c| (c.id.clone(), c.name.clone().unwrap_or_else(|| "Category".to_string())))
+        .map(|c| {
+            (
+                c.id.clone(),
+                c.name.clone().unwrap_or_else(|| "Category".to_string()),
+            )
+        })
         .collect();
 
     let accessible_root_ids: HashSet<String> = guild_channels
@@ -148,11 +155,14 @@ pub async fn discover_and_store(
     let mut parents: HashMap<String, ParentInfo> = HashMap::new();
     let mut seen_threads: HashSet<String> = HashSet::new();
 
-    for channel in guild_channels.iter().filter(|c| is_message_root_channel(c.kind)) {
-        if let Some(selected) = &selected {
-            if !selected.contains(&channel.id) {
-                continue;
-            }
+    for channel in guild_channels
+        .iter()
+        .filter(|c| is_message_root_channel(c.kind))
+    {
+        if let Some(selected) = &selected
+            && !selected.contains(&channel.id)
+        {
+            continue;
         }
         let name = channel
             .name
@@ -224,7 +234,10 @@ pub async fn discover_and_store(
                         &mut warnings,
                         Some(&parent.id),
                         "archived_threads_truncated",
-                        format!("Archived thread listing for #{} exceeded 1000 pages and was truncated.", parent.name),
+                        format!(
+                            "Archived thread listing for #{} exceeded 1000 pages and was truncated.",
+                            parent.name
+                        ),
                     );
                     break;
                 }
@@ -293,19 +306,26 @@ pub async fn discover_and_store(
                 &mut warnings,
                 None,
                 "emoji_inventory_unavailable",
-                format!("Could not load the server emoji inventory: {}", err.summary()),
+                format!(
+                    "Could not load the server emoji inventory: {}",
+                    err.summary()
+                ),
             );
             Vec::new()
         }
     };
-    let stickers: Vec<DiscordSticker> = match state.discord.get_guild_stickers(&scan.guild_id).await {
+    let stickers: Vec<DiscordSticker> = match state.discord.get_guild_stickers(&scan.guild_id).await
+    {
         Ok(s) => s,
         Err(err) => {
             add_warning(
                 &mut warnings,
                 None,
                 "sticker_inventory_unavailable",
-                format!("Could not load the server sticker inventory: {}", err.summary()),
+                format!(
+                    "Could not load the server sticker inventory: {}",
+                    err.summary()
+                ),
             );
             Vec::new()
         }

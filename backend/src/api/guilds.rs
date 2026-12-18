@@ -8,11 +8,11 @@ use sqlx::FromRow;
 
 use crate::auth::AuthUser;
 use crate::db::now_ms;
-use crate::discord::models::{
-    channel_kind_name, is_message_root_channel, is_thread_container, DiscordChannel,
-    DiscordGuild as DiscordGuildModel, PartialGuild,
-};
 use crate::discord::DiscordError;
+use crate::discord::models::{
+    DiscordChannel, DiscordGuild as DiscordGuildModel, PartialGuild, channel_kind_name,
+    is_message_root_channel, is_thread_container,
+};
 use crate::error::AppError;
 use crate::models::is_snowflake;
 use crate::state::AppState;
@@ -48,15 +48,15 @@ pub struct GuildListResponse {
 pub async fn sync_bot_guilds(state: &AppState) -> Result<(), DiscordError> {
     let guilds: Vec<PartialGuild> = state.discord.bot_guilds().await?;
     let now = now_ms();
-    let mut tx = state
-        .db
-        .begin()
-        .await
-        .map_err(|e| DiscordError::Transport(format!("database error while syncing guilds: {e}")))?;
+    let mut tx = state.db.begin().await.map_err(|e| {
+        DiscordError::Transport(format!("database error while syncing guilds: {e}"))
+    })?;
     sqlx::query("UPDATE guilds SET bot_installed = 0")
         .execute(&mut *tx)
         .await
-        .map_err(|e| DiscordError::Transport(format!("database error while syncing guilds: {e}")))?;
+        .map_err(|e| {
+            DiscordError::Transport(format!("database error while syncing guilds: {e}"))
+        })?;
     for guild in &guilds {
         sqlx::query(
             r#"
@@ -75,11 +75,13 @@ pub async fn sync_bot_guilds(state: &AppState) -> Result<(), DiscordError> {
         .bind(now)
         .execute(&mut *tx)
         .await
-        .map_err(|e| DiscordError::Transport(format!("database error while syncing guilds: {e}")))?;
+        .map_err(|e| {
+            DiscordError::Transport(format!("database error while syncing guilds: {e}"))
+        })?;
     }
-    tx.commit()
-        .await
-        .map_err(|e| DiscordError::Transport(format!("database error while syncing guilds: {e}")))?;
+    tx.commit().await.map_err(|e| {
+        DiscordError::Transport(format!("database error while syncing guilds: {e}"))
+    })?;
     Ok(())
 }
 
@@ -126,7 +128,10 @@ pub fn map_bot_discord_error(err: DiscordError) -> AppError {
     }
 }
 
-async fn list_guilds(State(state): State<AppState>, auth: AuthUser) -> Result<Json<GuildListResponse>, AppError> {
+async fn list_guilds(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<GuildListResponse>, AppError> {
     // Best-effort refresh so names/icons and bot installation state stay current.
     if let Err(err) = sync_bot_guilds(&state).await {
         tracing::warn!(error = %err.summary(), "Bot guild sync failed while listing guilds");
@@ -177,7 +182,11 @@ async fn list_guilds(State(state): State<AppState>, auth: AuthUser) -> Result<Js
             role: if auth.is_admin { "admin" } else { "viewer" },
             snapshot_count: row.snapshot_count,
             latest_snapshot_id: row.latest_snapshot_id,
-            active_scan_id: if auth.is_admin { row.active_scan_id } else { None },
+            active_scan_id: if auth.is_admin {
+                row.active_scan_id
+            } else {
+                None
+            },
         })
         .collect();
 
@@ -274,11 +283,16 @@ async fn scan_setup(
         .map(|c| setup_channel(c, &categories))
         .collect();
     setup_channels.sort_by(|a, b| {
-        (a.parent_name.as_deref().unwrap_or(""), a.position, a.name.as_str()).cmp(&(
-            b.parent_name.as_deref().unwrap_or(""),
-            b.position,
-            b.name.as_str(),
-        ))
+        (
+            a.parent_name.as_deref().unwrap_or(""),
+            a.position,
+            a.name.as_str(),
+        )
+            .cmp(&(
+                b.parent_name.as_deref().unwrap_or(""),
+                b.position,
+                b.name.as_str(),
+            ))
     });
 
     let mut warnings: Vec<String> = Vec::new();
