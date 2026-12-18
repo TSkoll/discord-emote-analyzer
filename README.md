@@ -146,12 +146,15 @@ Deployment notes:
 # Rust unit tests + integration tests (mock Discord API and OAuth server)
 cargo test --manifest-path backend/Cargo.toml
 
-# Frontend typecheck and production build
+# Frontend typecheck, unit tests, and production build
 cd frontend
+pnpm install
+pnpm typecheck
+pnpm test
 pnpm build
 ```
 
-Backend integration tests cover OAuth state/PKCE/issuer/scope validation, CSRF and Origin enforcement, admin-allowlist behavior, viewer isolation and completed-snapshot-only access, membership and token refresh, logout/revocation, full scan pipelines (custom/Unicode/external emoji, reactions with normal/super reactors, stickers, threads, inventory), scope/date filters, rate-limit recovery, skipped channels/warnings, concurrent-scan conflicts, cancel/resume idempotency, deletion, and analytics aggregations.
+Backend integration tests cover OAuth state/PKCE/issuer/scope validation, the browser-bound OAuth state cookie, CSRF and Origin enforcement, admin-allowlist behavior, viewer isolation and completed-snapshot-only access, membership and token refresh, logout/revocation, full scan pipelines (custom/Unicode/external emoji, reactions with normal/super reactors, stickers, threads, inventory), scope/date filters, rate-limit recovery, skipped channels/warnings, concurrent-scan conflicts, cancel/resume idempotency, deletion, interrupted-scan recovery, SPA fallback behavior, and analytics aggregations. Frontend Vitest tests cover formatting, filter/query conversion, asset URLs, and the typed API client (CSRF headers, error envelopes, 401 handling, query building).
 
 ## Project layout
 
