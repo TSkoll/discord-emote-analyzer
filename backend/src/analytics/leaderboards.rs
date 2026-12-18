@@ -75,7 +75,7 @@ pub struct EmojiListResponse {
     pub offset: i64,
 }
 
-fn fallback_emoji_parts(
+pub(super) fn fallback_emoji_parts(
     key: &str,
 ) -> (String, Option<String>, Option<String>, String, bool, String) {
     if let Some(id) = key.strip_prefix("custom:") {
@@ -341,7 +341,7 @@ pub struct DetailUserRow {
 }
 
 impl DetailUserRow {
-    fn from_meta(user: Option<&UserMetaRow>, user_id: &str, count: i64) -> Self {
+    pub(super) fn from_meta(user: Option<&UserMetaRow>, user_id: &str, count: i64) -> Self {
         match user {
             Some(u) => Self {
                 user_id: u.user_id.clone(),
@@ -372,7 +372,7 @@ pub struct DetailChannelRow {
     pub count: i64,
 }
 
-fn zero_fill_days(points: Vec<(i64, i64)>) -> Vec<CountPoint> {
+pub(super) fn zero_fill_days(points: Vec<(i64, i64)>) -> Vec<CountPoint> {
     if points.is_empty() {
         return Vec::new();
     }
@@ -754,6 +754,38 @@ pub struct StickerDetailResponse {
 }
 
 pub async fn sticker_detail(
+    pool: &SqlitePool,
+    scan: &ScanRecord,
+    f: &AnalyticsFilter,
+    sticker_id: &str,
+) -> Result<StickerDetailResponse, AppError> {
+    sticker_detail_inner(pool, scan, f, sticker_id).await
+}
+
+/// Server-inventory sticker detail: like `sticker_detail`, but ignores `emoji_source`
+/// (inventory is always server-owned) and only resolves guild-owned inventory stickers.
+pub async fn inventory_sticker_detail(
+    pool: &SqlitePool,
+    scan: &ScanRecord,
+    f: &AnalyticsFilter,
+    sticker_id: &str,
+) -> Result<StickerDetailResponse, AppError> {
+    let meta_map = load_sticker_meta(pool, &scan.id).await?;
+    let Some(meta) = meta_map.get(sticker_id) else {
+        return Err(AppError::NotFound(
+            "Sticker not found in this snapshot.".to_string(),
+        ));
+    };
+    if !(meta.in_guild && meta.source == "guild") {
+        return Err(AppError::NotFound(
+            "Sticker not found in server inventory.".to_string(),
+        ));
+    }
+    let usage_filter = f.without_emoji_source();
+    sticker_detail_inner(pool, scan, &usage_filter, sticker_id).await
+}
+
+async fn sticker_detail_inner(
     pool: &SqlitePool,
     scan: &ScanRecord,
     f: &AnalyticsFilter,

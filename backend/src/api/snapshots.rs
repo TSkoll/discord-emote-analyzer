@@ -3,11 +3,15 @@ use axum::routing::get;
 use axum::{Json, Router};
 use serde::Serialize;
 
+use crate::analytics::details::{
+    ChannelDetailResponse, InventoryEmojiDetailResponse, MemberDetailResponse, channel_detail,
+    inventory_emoji_detail, member_detail,
+};
 use crate::analytics::leaderboards::{
     ChannelListResponse, EmojiDetailResponse, EmojiListResponse, InventoryResponse,
     MemberListResponse, StickerDetailResponse, StickerListResponse, channel_breakdown,
-    emoji_detail, emoji_leaderboard, inventory, member_leaderboard, sticker_detail,
-    sticker_leaderboard,
+    emoji_detail, emoji_leaderboard, inventory, inventory_sticker_detail, member_leaderboard,
+    sticker_detail, sticker_leaderboard,
 };
 use crate::analytics::summary::{
     SnapshotSummaryResponse, TimeseriesResponse, snapshot_summary, snapshot_timeseries,
@@ -39,6 +43,13 @@ pub struct SnapshotListItem {
 #[derive(Debug, Serialize)]
 pub struct SnapshotListResponse {
     pub snapshots: Vec<SnapshotListItem>,
+}
+
+fn required_param<'a>(value: Option<&'a str>, name: &str) -> Result<&'a str, AppError> {
+    value
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| AppError::Unprocessable(format!("{name} is required.")))
 }
 
 fn snapshot_list_item(scan: ScanRecord) -> SnapshotListItem {
@@ -229,6 +240,34 @@ async fn channels(
     Ok(Json(channel_breakdown(&state.db, &scan, &filter).await?))
 }
 
+async fn member_detail_handler(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(snapshot_id): Path<String>,
+    Query(raw): Query<RawQuery>,
+) -> Result<Json<MemberDetailResponse>, AppError> {
+    let scan = accessible_completed_snapshot(&state, &auth, &snapshot_id).await?;
+    let filter = parse_filter(&scan.id, &raw)?;
+    let user_id = required_param(raw.user_id.as_deref(), "user_id")?;
+    Ok(Json(
+        member_detail(&state.db, &scan, &filter, user_id).await?,
+    ))
+}
+
+async fn channel_detail_handler(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(snapshot_id): Path<String>,
+    Query(raw): Query<RawQuery>,
+) -> Result<Json<ChannelDetailResponse>, AppError> {
+    let scan = accessible_completed_snapshot(&state, &auth, &snapshot_id).await?;
+    let filter = parse_filter(&scan.id, &raw)?;
+    let channel_id = required_param(raw.channel_id.as_deref(), "channel_id")?;
+    Ok(Json(
+        channel_detail(&state.db, &scan, &filter, channel_id).await?,
+    ))
+}
+
 async fn inventory_handler(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -238,6 +277,34 @@ async fn inventory_handler(
     let scan = accessible_completed_snapshot(&state, &auth, &snapshot_id).await?;
     let filter = parse_filter(&scan.id, &raw)?;
     Ok(Json(inventory(&state.db, &scan, &filter).await?))
+}
+
+async fn inventory_emoji_detail_handler(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(snapshot_id): Path<String>,
+    Query(raw): Query<RawQuery>,
+) -> Result<Json<InventoryEmojiDetailResponse>, AppError> {
+    let scan = accessible_completed_snapshot(&state, &auth, &snapshot_id).await?;
+    let filter = parse_filter(&scan.id, &raw)?;
+    let emoji_key = required_param(raw.emoji_key.as_deref(), "emoji_key")?;
+    Ok(Json(
+        inventory_emoji_detail(&state.db, &scan, &filter, emoji_key).await?,
+    ))
+}
+
+async fn inventory_sticker_detail_handler(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(snapshot_id): Path<String>,
+    Query(raw): Query<RawQuery>,
+) -> Result<Json<StickerDetailResponse>, AppError> {
+    let scan = accessible_completed_snapshot(&state, &auth, &snapshot_id).await?;
+    let filter = parse_filter(&scan.id, &raw)?;
+    let sticker_id = required_param(raw.sticker_id.as_deref(), "sticker_id")?;
+    Ok(Json(
+        inventory_sticker_detail(&state.db, &scan, &filter, sticker_id).await?,
+    ))
 }
 
 pub fn router() -> Router<AppState> {
@@ -256,6 +323,22 @@ pub fn router() -> Router<AppState> {
             get(sticker_detail_handler),
         )
         .route("/snapshots/{snapshot_id}/members", get(members))
+        .route(
+            "/snapshots/{snapshot_id}/members/detail",
+            get(member_detail_handler),
+        )
         .route("/snapshots/{snapshot_id}/channels", get(channels))
+        .route(
+            "/snapshots/{snapshot_id}/channels/detail",
+            get(channel_detail_handler),
+        )
         .route("/snapshots/{snapshot_id}/inventory", get(inventory_handler))
+        .route(
+            "/snapshots/{snapshot_id}/inventory/emojis/detail",
+            get(inventory_emoji_detail_handler),
+        )
+        .route(
+            "/snapshots/{snapshot_id}/inventory/stickers/detail",
+            get(inventory_sticker_detail_handler),
+        )
 }

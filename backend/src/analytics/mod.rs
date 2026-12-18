@@ -1,3 +1,4 @@
+pub mod details;
 pub mod leaderboards;
 pub mod summary;
 
@@ -31,6 +32,10 @@ pub struct RawQuery {
     pub sort: Option<String>,
     #[serde(default)]
     pub sort_dir: Option<String>,
+    #[serde(default)]
+    pub user_id: Option<String>,
+    #[serde(default)]
+    pub channel_id: Option<String>,
     #[serde(default)]
     pub limit: Option<i64>,
     #[serde(default)]
