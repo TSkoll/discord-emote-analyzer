@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+﻿use std::collections::BTreeMap;
 
 use chrono::{DateTime, Datelike, NaiveDate, TimeZone, Utc};
 use serde::Serialize;
@@ -7,7 +7,7 @@ use sqlx::{FromRow, QueryBuilder, Sqlite, SqlitePool};
 use crate::error::AppError;
 use crate::scanner::ScanRecord;
 
-use super::{AnalyticsFilter, DAY_MS, load_channel_meta, push_filters};
+use super::{AnalyticsFilter, DAY_MS, FactTable, load_channel_meta, push_filters};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct SnapshotInfo {
@@ -146,7 +146,7 @@ async fn fetch_emoji_agg(pool: &SqlitePool, f: &AnalyticsFilter) -> Result<Emoji
         "#,
     );
     qb.push_bind(&f.scan_id);
-    push_filters(&mut qb, f, "m", false);
+    push_filters(&mut qb, f, "m", FactTable::MessageEmoji);
     qb.build_query_as::<EmojiAgg>().fetch_one(pool).await
 }
 
@@ -168,7 +168,7 @@ async fn fetch_reaction_agg(
         "#,
     );
     qb.push_bind(&f.scan_id);
-    push_filters(&mut qb, f, "r", true);
+    push_filters(&mut qb, f, "r", FactTable::Reaction);
     qb.build_query_as::<ReactionAgg>().fetch_one(pool).await
 }
 
@@ -188,7 +188,7 @@ async fn fetch_sticker_agg(
         "#,
     );
     qb.push_bind(&f.scan_id);
-    push_filters(&mut qb, f, "s", false);
+    push_filters(&mut qb, f, "s", FactTable::Sticker);
     qb.build_query_as::<StickerAgg>().fetch_one(pool).await
 }
 
@@ -196,13 +196,13 @@ async fn fetch_unique_members(pool: &SqlitePool, f: &AnalyticsFilter) -> Result<
     let mut qb = QueryBuilder::<Sqlite>::new("SELECT COUNT(*) FROM (");
     qb.push("SELECT m.author_id AS uid FROM message_emoji_usage m WHERE m.scan_id = ")
         .push_bind(&f.scan_id);
-    push_filters(&mut qb, f, "m", false);
+    push_filters(&mut qb, f, "m", FactTable::MessageEmoji);
     qb.push(" UNION SELECT s.author_id AS uid FROM sticker_usage s WHERE s.scan_id = ")
         .push_bind(&f.scan_id);
-    push_filters(&mut qb, f, "s", false);
+    push_filters(&mut qb, f, "s", FactTable::Sticker);
     qb.push(" UNION SELECT r.reactor_id AS uid FROM reaction_reactors r WHERE r.scan_id = ")
         .push_bind(&f.scan_id);
-    push_filters(&mut qb, f, "r", true);
+    push_filters(&mut qb, f, "r", FactTable::Reaction);
     qb.push(")");
     qb.build_query_scalar::<i64>().fetch_one(pool).await
 }
@@ -309,7 +309,7 @@ async fn daily_series(
                 DAY_BUCKET_SQL.replace("{alias}", "m")
             ));
             qb.push_bind(&f.scan_id);
-            push_filters(&mut qb, f, "m", false);
+            push_filters(&mut qb, f, "m", FactTable::MessageEmoji);
             qb.push(" GROUP BY bucket ORDER BY bucket");
         }
         SeriesKind::Sticker => {
@@ -318,7 +318,7 @@ async fn daily_series(
                 DAY_BUCKET_SQL.replace("{alias}", "s")
             ));
             qb.push_bind(&f.scan_id);
-            push_filters(&mut qb, f, "s", false);
+            push_filters(&mut qb, f, "s", FactTable::Sticker);
             qb.push(" GROUP BY bucket ORDER BY bucket");
         }
         SeriesKind::Reaction => {
@@ -327,7 +327,7 @@ async fn daily_series(
                 DAY_BUCKET_SQL.replace("{alias}", "r")
             ));
             qb.push_bind(&f.scan_id);
-            push_filters(&mut qb, f, "r", true);
+            push_filters(&mut qb, f, "r", FactTable::Reaction);
             qb.push(" GROUP BY bucket ORDER BY bucket");
         }
     }

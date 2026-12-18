@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+﻿use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::Serialize;
 use sqlx::{QueryBuilder, Sqlite, SqlitePool};
@@ -7,7 +7,7 @@ use crate::error::AppError;
 use crate::scanner::ScanRecord;
 
 use super::{
-    AnalyticsFilter, ChannelMetaRow, DAY_MS, EmojiMetaRow, StickerMetaRow, UserMetaRow,
+    AnalyticsFilter, ChannelMetaRow, DAY_MS, EmojiMetaRow, FactTable, StickerMetaRow, UserMetaRow,
     load_channel_meta, load_emoji_meta, load_sticker_meta, load_user_meta, push_filters,
 };
 
@@ -141,7 +141,7 @@ pub async fn emoji_leaderboard(
             "#,
         );
         qb.push_bind(&f.scan_id);
-        push_filters(&mut qb, f, "r", true);
+        push_filters(&mut qb, f, "r", FactTable::Reaction);
         qb.push(" GROUP BY r.emoji_key");
         let aggs: Vec<(String, i64, i64, i64, i64, i64)> =
             qb.build_query_as().fetch_all(pool).await?;
@@ -166,7 +166,7 @@ pub async fn emoji_leaderboard(
             "#,
         );
         qb.push_bind(&f.scan_id);
-        push_filters(&mut qb, f, "m", false);
+        push_filters(&mut qb, f, "m", FactTable::MessageEmoji);
         qb.push(" GROUP BY m.emoji_key");
         let aggs: Vec<(String, i64, i64, i64)> = qb.build_query_as().fetch_all(pool).await?;
         rows = aggs
@@ -406,13 +406,13 @@ pub async fn emoji_detail(
     if usage == "reactions" {
         scope_qb.push("SELECT COUNT(*) FROM reaction_reactors r WHERE r.scan_id = ");
         scope_qb.push_bind(&f.scan_id);
-        push_filters(&mut scope_qb, f, "r", true);
+        push_filters(&mut scope_qb, f, "r", FactTable::Reaction);
     } else {
         scope_qb.push(
             "SELECT COALESCE(SUM(m.occurrences), 0) FROM message_emoji_usage m WHERE m.scan_id = ",
         );
         scope_qb.push_bind(&f.scan_id);
-        push_filters(&mut scope_qb, f, "m", false);
+        push_filters(&mut scope_qb, f, "m", FactTable::MessageEmoji);
     }
     let scope_count: i64 = scope_qb.build_query_scalar().fetch_one(pool).await?;
 
@@ -434,7 +434,7 @@ pub async fn emoji_detail(
                 "#,
         );
         qb.push_bind(&f.scan_id);
-        push_filters(&mut qb, f, "r", true);
+        push_filters(&mut qb, f, "r", FactTable::Reaction);
         qb.push(" AND r.emoji_key = ").push_bind(emoji_key);
         let row: (i64, i64, i64, i64, i64) = qb.build_query_as().fetch_one(pool).await?;
         (row.0, Some(row.1), Some(row.2), row.3, row.4)
@@ -446,7 +446,7 @@ pub async fn emoji_detail(
                 "#,
         );
         qb.push_bind(&f.scan_id);
-        push_filters(&mut qb, f, "m", false);
+        push_filters(&mut qb, f, "m", FactTable::MessageEmoji);
         qb.push(" AND m.emoji_key = ").push_bind(emoji_key);
         let row: (i64, i64, i64) = qb.build_query_as().fetch_one(pool).await?;
         (row.0, None, None, row.1, row.2)
@@ -457,13 +457,13 @@ pub async fn emoji_detail(
     if usage == "reactions" {
         series_qb.push("SELECT CAST(r.message_ts / 86400000 AS INTEGER) * 86400000 AS bucket, COUNT(*) FROM reaction_reactors r WHERE r.scan_id = ");
         series_qb.push_bind(&f.scan_id);
-        push_filters(&mut series_qb, f, "r", true);
+        push_filters(&mut series_qb, f, "r", FactTable::Reaction);
         series_qb.push(" AND r.emoji_key = ").push_bind(emoji_key);
         series_qb.push(" GROUP BY bucket ORDER BY bucket");
     } else {
         series_qb.push("SELECT CAST(m.message_ts / 86400000 AS INTEGER) * 86400000 AS bucket, COALESCE(SUM(m.occurrences), 0) FROM message_emoji_usage m WHERE m.scan_id = ");
         series_qb.push_bind(&f.scan_id);
-        push_filters(&mut series_qb, f, "m", false);
+        push_filters(&mut series_qb, f, "m", FactTable::MessageEmoji);
         series_qb.push(" AND m.emoji_key = ").push_bind(emoji_key);
         series_qb.push(" GROUP BY bucket ORDER BY bucket");
     }
@@ -476,7 +476,7 @@ pub async fn emoji_detail(
             "SELECT r.reactor_id, COUNT(*) AS cnt FROM reaction_reactors r WHERE r.scan_id = ",
         );
         qb.push_bind(&f.scan_id);
-        push_filters(&mut qb, f, "r", true);
+        push_filters(&mut qb, f, "r", FactTable::Reaction);
         qb.push(" AND r.emoji_key = ").push_bind(emoji_key);
         qb.push(" GROUP BY r.reactor_id ORDER BY cnt DESC, r.reactor_id LIMIT 10");
         let rows: Vec<(String, i64)> = qb.build_query_as().fetch_all(pool).await?;
@@ -488,7 +488,7 @@ pub async fn emoji_detail(
             "SELECT m.author_id, COALESCE(SUM(m.occurrences), 0) AS cnt FROM message_emoji_usage m WHERE m.scan_id = ",
         );
         qb.push_bind(&f.scan_id);
-        push_filters(&mut qb, f, "m", false);
+        push_filters(&mut qb, f, "m", FactTable::MessageEmoji);
         qb.push(" AND m.emoji_key = ").push_bind(emoji_key);
         qb.push(" GROUP BY m.author_id ORDER BY cnt DESC, m.author_id LIMIT 10");
         let rows: Vec<(String, i64)> = qb.build_query_as().fetch_all(pool).await?;
@@ -504,13 +504,13 @@ pub async fn emoji_detail(
             "SELECT r.channel_id, COUNT(*) AS cnt FROM reaction_reactors r WHERE r.scan_id = ",
         );
         channel_qb.push_bind(&f.scan_id);
-        push_filters(&mut channel_qb, f, "r", true);
+        push_filters(&mut channel_qb, f, "r", FactTable::Reaction);
         channel_qb.push(" AND r.emoji_key = ").push_bind(emoji_key);
         channel_qb.push(" GROUP BY r.channel_id ORDER BY cnt DESC, r.channel_id LIMIT 25");
     } else {
         channel_qb.push("SELECT m.channel_id, COALESCE(SUM(m.occurrences), 0) AS cnt FROM message_emoji_usage m WHERE m.scan_id = ");
         channel_qb.push_bind(&f.scan_id);
-        push_filters(&mut channel_qb, f, "m", false);
+        push_filters(&mut channel_qb, f, "m", FactTable::MessageEmoji);
         channel_qb.push(" AND m.emoji_key = ").push_bind(emoji_key);
         channel_qb.push(" GROUP BY m.channel_id ORDER BY cnt DESC, m.channel_id LIMIT 25");
     }
@@ -588,7 +588,7 @@ pub async fn sticker_leaderboard(
         "#,
     );
     qb.push_bind(&f.scan_id);
-    push_filters(&mut qb, f, "s", false);
+    push_filters(&mut qb, f, "s", FactTable::Sticker);
     qb.push(" GROUP BY s.sticker_id");
     let aggs: Vec<(String, i64, i64, i64)> = qb.build_query_as().fetch_all(pool).await?;
 
@@ -733,14 +733,14 @@ pub async fn sticker_detail(
         "SELECT COALESCE(SUM(s.occurrences), 0) FROM sticker_usage s WHERE s.scan_id = ",
     );
     scope_qb.push_bind(&f.scan_id);
-    push_filters(&mut scope_qb, f, "s", false);
+    push_filters(&mut scope_qb, f, "s", FactTable::Sticker);
     let scope_count: i64 = scope_qb.build_query_scalar().fetch_one(pool).await?;
 
     let mut agg_qb = QueryBuilder::<Sqlite>::new(
         "SELECT COALESCE(SUM(s.occurrences), 0), COUNT(DISTINCT s.message_id), COUNT(DISTINCT s.author_id) FROM sticker_usage s WHERE s.scan_id = ",
     );
     agg_qb.push_bind(&f.scan_id);
-    push_filters(&mut agg_qb, f, "s", false);
+    push_filters(&mut agg_qb, f, "s", FactTable::Sticker);
     agg_qb.push(" AND s.sticker_id = ").push_bind(sticker_id);
     let (count, messages, unique_users): (i64, i64, i64) =
         agg_qb.build_query_as().fetch_one(pool).await?;
@@ -749,7 +749,7 @@ pub async fn sticker_detail(
         "SELECT CAST(s.message_ts / 86400000 AS INTEGER) * 86400000 AS bucket, COALESCE(SUM(s.occurrences), 0) FROM sticker_usage s WHERE s.scan_id = ",
     );
     series_qb.push_bind(&f.scan_id);
-    push_filters(&mut series_qb, f, "s", false);
+    push_filters(&mut series_qb, f, "s", FactTable::Sticker);
     series_qb.push(" AND s.sticker_id = ").push_bind(sticker_id);
     series_qb.push(" GROUP BY bucket ORDER BY bucket");
     let series: Vec<(i64, i64)> = series_qb.build_query_as().fetch_all(pool).await?;
@@ -758,7 +758,7 @@ pub async fn sticker_detail(
         "SELECT s.author_id, COALESCE(SUM(s.occurrences), 0) AS cnt FROM sticker_usage s WHERE s.scan_id = ",
     );
     top_qb.push_bind(&f.scan_id);
-    push_filters(&mut top_qb, f, "s", false);
+    push_filters(&mut top_qb, f, "s", FactTable::Sticker);
     top_qb.push(" AND s.sticker_id = ").push_bind(sticker_id);
     top_qb.push(" GROUP BY s.author_id ORDER BY cnt DESC, s.author_id LIMIT 10");
     let top_rows: Vec<(String, i64)> = top_qb.build_query_as().fetch_all(pool).await?;
@@ -771,7 +771,7 @@ pub async fn sticker_detail(
         "SELECT s.channel_id, COALESCE(SUM(s.occurrences), 0) AS cnt FROM sticker_usage s WHERE s.scan_id = ",
     );
     channel_qb.push_bind(&f.scan_id);
-    push_filters(&mut channel_qb, f, "s", false);
+    push_filters(&mut channel_qb, f, "s", FactTable::Sticker);
     channel_qb
         .push(" AND s.sticker_id = ")
         .push_bind(sticker_id);
@@ -882,7 +882,7 @@ pub async fn member_leaderboard(
         "SELECT m.author_id, COALESCE(SUM(m.occurrences), 0) AS cnt, COUNT(DISTINCT m.message_id) AS msgs FROM message_emoji_usage m WHERE m.scan_id = ",
     );
     emoji_qb.push_bind(&f.scan_id);
-    push_filters(&mut emoji_qb, f, "m", false);
+    push_filters(&mut emoji_qb, f, "m", FactTable::MessageEmoji);
     emoji_qb.push(" GROUP BY m.author_id");
     let emoji_rows: Vec<(String, i64, i64)> = emoji_qb.build_query_as().fetch_all(pool).await?;
     for (uid, cnt, msgs) in emoji_rows {
@@ -897,7 +897,7 @@ pub async fn member_leaderboard(
         "SELECT s.author_id, COALESCE(SUM(s.occurrences), 0) FROM sticker_usage s WHERE s.scan_id = ",
     );
     sticker_qb.push_bind(&f.scan_id);
-    push_filters(&mut sticker_qb, f, "s", false);
+    push_filters(&mut sticker_qb, f, "s", FactTable::Sticker);
     sticker_qb.push(" GROUP BY s.author_id");
     let sticker_rows: Vec<(String, i64)> = sticker_qb.build_query_as().fetch_all(pool).await?;
     for (uid, cnt) in sticker_rows {
@@ -916,7 +916,7 @@ pub async fn member_leaderboard(
         "#,
     );
     reaction_qb.push_bind(&f.scan_id);
-    push_filters(&mut reaction_qb, f, "r", true);
+    push_filters(&mut reaction_qb, f, "r", FactTable::Reaction);
     reaction_qb.push(" GROUP BY r.reactor_id");
     let reaction_rows: Vec<(String, i64, i64, i64)> =
         reaction_qb.build_query_as().fetch_all(pool).await?;
@@ -1035,7 +1035,7 @@ pub async fn channel_breakdown(
         "SELECT m.channel_id, COALESCE(SUM(m.occurrences), 0) FROM message_emoji_usage m WHERE m.scan_id = ",
     );
     emoji_qb.push_bind(&f.scan_id);
-    push_filters(&mut emoji_qb, f, "m", false);
+    push_filters(&mut emoji_qb, f, "m", FactTable::MessageEmoji);
     emoji_qb.push(" GROUP BY m.channel_id");
     let emoji_map: HashMap<String, i64> = emoji_qb
         .build_query_as::<(String, i64)>()
@@ -1048,7 +1048,7 @@ pub async fn channel_breakdown(
         "SELECT s.channel_id, COALESCE(SUM(s.occurrences), 0) FROM sticker_usage s WHERE s.scan_id = ",
     );
     sticker_qb.push_bind(&f.scan_id);
-    push_filters(&mut sticker_qb, f, "s", false);
+    push_filters(&mut sticker_qb, f, "s", FactTable::Sticker);
     sticker_qb.push(" GROUP BY s.channel_id");
     let sticker_map: HashMap<String, i64> = sticker_qb
         .build_query_as::<(String, i64)>()
@@ -1061,7 +1061,7 @@ pub async fn channel_breakdown(
         "SELECT r.channel_id, COUNT(*) FROM reaction_reactors r WHERE r.scan_id = ",
     );
     reaction_qb.push_bind(&f.scan_id);
-    push_filters(&mut reaction_qb, f, "r", true);
+    push_filters(&mut reaction_qb, f, "r", FactTable::Reaction);
     reaction_qb.push(" GROUP BY r.channel_id");
     let reaction_map: HashMap<String, i64> = reaction_qb
         .build_query_as::<(String, i64)>()
@@ -1075,17 +1075,17 @@ pub async fn channel_breakdown(
     users_qb
         .push("SELECT m.channel_id AS channel_id, m.author_id AS uid FROM message_emoji_usage m WHERE m.scan_id = ")
         .push_bind(&f.scan_id);
-    push_filters(&mut users_qb, f, "m", false);
+    push_filters(&mut users_qb, f, "m", FactTable::MessageEmoji);
     users_qb
         .push(" UNION SELECT s.channel_id, s.author_id FROM sticker_usage s WHERE s.scan_id = ")
         .push_bind(&f.scan_id);
-    push_filters(&mut users_qb, f, "s", false);
+    push_filters(&mut users_qb, f, "s", FactTable::Sticker);
     users_qb
         .push(
             " UNION SELECT r.channel_id, r.reactor_id FROM reaction_reactors r WHERE r.scan_id = ",
         )
         .push_bind(&f.scan_id);
-    push_filters(&mut users_qb, f, "r", true);
+    push_filters(&mut users_qb, f, "r", FactTable::Reaction);
     users_qb.push(")");
     let mut channel_users: HashMap<String, HashSet<String>> = HashMap::new();
     for (channel_id, uid) in users_qb
@@ -1218,12 +1218,17 @@ pub async fn inventory(
 ) -> Result<InventoryResponse, AppError> {
     let emoji_meta = load_emoji_meta(pool, &scan.id).await?;
     let sticker_meta = load_sticker_meta(pool, &scan.id).await?;
+    // The inventory always lists server-owned assets, so the emoji source filter is not
+    // applied here: a server emoji is not "unused" merely because the dashboard is scoped to
+    // external or Unicode emoji. All other filters (dates, channels, author scope, reaction
+    // kind) still shape the usage counts.
+    let usage_filter = f.without_emoji_source();
 
     let mut msg_qb = QueryBuilder::<Sqlite>::new(
         "SELECT m.emoji_key, COALESCE(SUM(m.occurrences), 0) FROM message_emoji_usage m WHERE m.scan_id = ",
     );
     msg_qb.push_bind(&f.scan_id);
-    push_filters(&mut msg_qb, f, "m", false);
+    push_filters(&mut msg_qb, &usage_filter, "m", FactTable::MessageEmoji);
     msg_qb.push(" GROUP BY m.emoji_key");
     let message_usage: HashMap<String, i64> = msg_qb
         .build_query_as::<(String, i64)>()
@@ -1236,7 +1241,7 @@ pub async fn inventory(
         "SELECT r.emoji_key, COUNT(*) FROM reaction_reactors r WHERE r.scan_id = ",
     );
     react_qb.push_bind(&f.scan_id);
-    push_filters(&mut react_qb, f, "r", true);
+    push_filters(&mut react_qb, &usage_filter, "r", FactTable::Reaction);
     react_qb.push(" GROUP BY r.emoji_key");
     let reaction_usage: HashMap<String, i64> = react_qb
         .build_query_as::<(String, i64)>()
@@ -1249,7 +1254,7 @@ pub async fn inventory(
         "SELECT s.sticker_id, COALESCE(SUM(s.occurrences), 0) FROM sticker_usage s WHERE s.scan_id = ",
     );
     sticker_qb.push_bind(&f.scan_id);
-    push_filters(&mut sticker_qb, f, "s", false);
+    push_filters(&mut sticker_qb, &usage_filter, "s", FactTable::Sticker);
     sticker_qb.push(" GROUP BY s.sticker_id");
     let sticker_usage: HashMap<String, i64> = sticker_qb
         .build_query_as::<(String, i64)>()

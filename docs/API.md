@@ -105,11 +105,15 @@ Snapshots are **completed** scans. Admins and current guild members can read the
 | `channels` | comma-separated snowflakes | Restricts to selected scanned channels. |
 | `author_scope` | `members` (default), `all` | `members` excludes bot and webhook authors/reactors. |
 | `reaction_kind` | `all` (default), `normal`, `super` | Restricts reaction facts; applies to summary, reaction leaderboards, members, channels and inventory. |
+| `emoji_source` | `all` (default), `server`, `external`, `unicode` | Restricts message emoji and reaction emoji by their source (`guild`, `external`, or `unicode`). Stickers match `server` for server inventory stickers and `external` for other/standard stickers; `unicode` matches no stickers. `GET .../inventory` ignores `emoji_source` because its rows are always server-owned assets, while still applying the other filters. |
 | `q` | string | Case-insensitive search on names/keys. |
 | `sort`, `limit`, `offset` | strings/numbers | Endpoint-specific; `limit` max 200, default 50. |
 
 ### Notes on semantics
 
+### Notes on semantics
+
+- **Sources:** `server` = custom emoji/stickers owned by the scanned server; `external` = custom emoji from other servers plus non-inventory/standard stickers; `unicode` = Unicode emoji only. Share denominators and `scope_count` respect the source filter, except inventory which always describes server-owned assets.
 - **Message emojis** count occurrences in message `content` only. Embeds, components, polls, and forwarded-message snapshots are excluded.
 - **Reactions** are attributed to every reactor (normal and super reactions are fetched separately). `reaction_adds` counts reactor entries; a member appearing in both normal and super lists for one message/emoji is stored separately by reaction type.
 - **Reaction timing** uses the reacted-to message timestamp (`message_ts`), because Discord's REST API does not expose reaction creation times.

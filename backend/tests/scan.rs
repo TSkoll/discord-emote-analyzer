@@ -1157,6 +1157,324 @@ async fn startup_recovery_marks_running_scans_interrupted_and_resume_continues()
 }
 
 #[tokio::test]
+async fn emoji_source_filter_applies_across_snapshot_analytics() {
+    let env = setup_fixture().await;
+    let admin = env.login_user("admin-1").await;
+    let created = env
+        .post_admin(&format!("/api/guilds/{GUILD}/scans"), json!({}), &admin)
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+    let scan_id = created.json["scan"]["id"].as_str().unwrap().to_string();
+    let detail = wait_for_status(&env, &admin, &scan_id, &["completed", "failed"]).await;
+    assert_eq!(detail["scan"]["status"], "completed", "{detail}");
+    let snap = format!("/api/snapshots/{scan_id}");
+
+    // ---- Summary totals per source ----
+    let server = env
+        .get(&format!("{snap}/summary?emoji_source=server"), &admin)
+        .await;
+    assert_eq!(server.status, StatusCode::OK, "{}", server.body);
+    let t = &server.json["totals"];
+    assert_eq!(t["message_emoji_occurrences"], 3);
+    assert_eq!(t["message_emoji_custom_occurrences"], 3);
+    assert_eq!(t["message_emoji_unicode_occurrences"], 0);
+    assert_eq!(t["messages_with_emoji"], 3);
+    assert_eq!(t["emoji_users"], 3);
+    assert_eq!(t["unique_message_emojis"], 1);
+    assert_eq!(t["reaction_adds"], 1);
+    assert_eq!(t["reaction_normal_adds"], 1);
+    assert_eq!(t["reaction_burst_adds"], 0);
+    assert_eq!(t["reacted_messages"], 1);
+    assert_eq!(t["reaction_users"], 1);
+    assert_eq!(t["unique_reaction_emojis"], 1);
+    assert_eq!(t["sticker_sends"], 1);
+    assert_eq!(t["messages_with_stickers"], 1);
+    assert_eq!(t["sticker_users"], 1);
+    assert_eq!(t["unique_stickers"], 1);
+    assert_eq!(t["unique_members"], 3);
+    assert_eq!(t["total_actions"], 5);
+
+    let external = env
+        .get(&format!("{snap}/summary?emoji_source=external"), &admin)
+        .await;
+    let t = &external.json["totals"];
+    assert_eq!(t["message_emoji_occurrences"], 1);
+    assert_eq!(t["message_emoji_custom_occurrences"], 1);
+    assert_eq!(t["message_emoji_unicode_occurrences"], 0);
+    assert_eq!(t["reaction_adds"], 0);
+    assert_eq!(t["sticker_sends"], 1);
+    assert_eq!(t["unique_stickers"], 1);
+    assert_eq!(t["unique_members"], 2);
+    assert_eq!(t["total_actions"], 2);
+
+    let unicode = env
+        .get(&format!("{snap}/summary?emoji_source=unicode"), &admin)
+        .await;
+    let t = &unicode.json["totals"];
+    assert_eq!(t["message_emoji_occurrences"], 7);
+    assert_eq!(t["message_emoji_custom_occurrences"], 0);
+    assert_eq!(t["message_emoji_unicode_occurrences"], 7);
+    assert_eq!(t["messages_with_emoji"], 5);
+    assert_eq!(t["emoji_users"], 3);
+    assert_eq!(t["unique_message_emojis"], 2);
+    assert_eq!(t["reaction_adds"], 4);
+    assert_eq!(t["reaction_normal_adds"], 3);
+    assert_eq!(t["reaction_burst_adds"], 1);
+    assert_eq!(t["reacted_messages"], 2);
+    assert_eq!(t["reaction_users"], 4);
+    assert_eq!(t["unique_reaction_emojis"], 1);
+    assert_eq!(t["sticker_sends"], 0);
+    assert_eq!(t["messages_with_stickers"], 0);
+    assert_eq!(t["unique_stickers"], 0);
+    assert_eq!(t["unique_members"], 5);
+    assert_eq!(t["total_actions"], 11);
+
+    // Source + reaction kind combine with AND semantics.
+    let unicode_super = env
+        .get(
+            &format!("{snap}/summary?emoji_source=unicode&reaction_kind=super"),
+            &admin,
+        )
+        .await;
+    let t = &unicode_super.json["totals"];
+    assert_eq!(t["message_emoji_occurrences"], 7);
+    assert_eq!(t["reaction_adds"], 1);
+    assert_eq!(t["reaction_burst_adds"], 1);
+    assert_eq!(t["total_actions"], 8);
+
+    // ---- Leaderboards ----
+    let server_emojis = env
+        .get(&format!("{snap}/emojis?emoji_source=server"), &admin)
+        .await;
+    assert_eq!(server_emojis.json["total"], 1);
+    assert_eq!(server_emojis.json["scope_count"], 3);
+    assert_eq!(
+        server_emojis.json["items"][0]["emoji_key"],
+        format!("custom:{EMOJI_PEPE}")
+    );
+    assert_eq!(server_emojis.json["items"][0]["count"], 3);
+
+    let external_emojis = env
+        .get(&format!("{snap}/emojis?emoji_source=external"), &admin)
+        .await;
+    assert_eq!(external_emojis.json["total"], 1);
+    assert_eq!(external_emojis.json["scope_count"], 1);
+    assert_eq!(
+        external_emojis.json["items"][0]["emoji_key"],
+        format!("custom:{EMOJI_EXT}")
+    );
+
+    let unicode_emojis = env
+        .get(&format!("{snap}/emojis?emoji_source=unicode"), &admin)
+        .await;
+    assert_eq!(unicode_emojis.json["total"], 2);
+    assert_eq!(unicode_emojis.json["scope_count"], 7);
+    assert_eq!(unicode_emojis.json["items"][0]["emoji_key"], "unicode:🔥");
+    assert_eq!(unicode_emojis.json["items"][0]["count"], 6);
+
+    let server_reactions = env
+        .get(
+            &format!("{snap}/emojis?kind=reactions&emoji_source=server"),
+            &admin,
+        )
+        .await;
+    assert_eq!(server_reactions.json["total"], 1);
+    assert_eq!(server_reactions.json["scope_count"], 1);
+    assert_eq!(server_reactions.json["items"][0]["count"], 1);
+    assert_eq!(server_reactions.json["items"][0]["normal_count"], 1);
+    assert_eq!(server_reactions.json["items"][0]["burst_count"], 0);
+
+    let unicode_reactions = env
+        .get(
+            &format!("{snap}/emojis?kind=reactions&emoji_source=unicode"),
+            &admin,
+        )
+        .await;
+    assert_eq!(unicode_reactions.json["total"], 1);
+    assert_eq!(unicode_reactions.json["scope_count"], 4);
+    assert_eq!(unicode_reactions.json["items"][0]["count"], 4);
+    assert_eq!(unicode_reactions.json["items"][0]["normal_count"], 3);
+    assert_eq!(unicode_reactions.json["items"][0]["burst_count"], 1);
+
+    let external_reactions = env
+        .get(
+            &format!("{snap}/emojis?kind=reactions&emoji_source=external"),
+            &admin,
+        )
+        .await;
+    assert_eq!(external_reactions.json["total"], 0);
+    assert_eq!(external_reactions.json["scope_count"], 0);
+
+    let server_stickers = env
+        .get(&format!("{snap}/stickers?emoji_source=server"), &admin)
+        .await;
+    assert_eq!(server_stickers.json["total"], 1);
+    assert_eq!(server_stickers.json["scope_count"], 1);
+    assert_eq!(
+        server_stickers.json["items"][0]["sticker_id"],
+        STICKER_GUILD
+    );
+
+    let external_stickers = env
+        .get(&format!("{snap}/stickers?emoji_source=external"), &admin)
+        .await;
+    assert_eq!(external_stickers.json["total"], 1);
+    assert_eq!(
+        external_stickers.json["items"][0]["sticker_id"],
+        STICKER_OTHER
+    );
+
+    let unicode_stickers = env
+        .get(&format!("{snap}/stickers?emoji_source=unicode"), &admin)
+        .await;
+    assert_eq!(unicode_stickers.json["total"], 0);
+    assert_eq!(unicode_stickers.json["scope_count"], 0);
+
+    // ---- Members ----
+    let unicode_members = env
+        .get(&format!("{snap}/members?emoji_source=unicode"), &admin)
+        .await;
+    let members = unicode_members.json["items"].as_array().unwrap();
+    assert_eq!(unicode_members.json["total"], 5);
+    let order: Vec<&str> = members
+        .iter()
+        .map(|m| m["user"]["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(order, vec![ALICE, BOB, CARA, DAN, EVE]);
+    assert_eq!(members[0]["emoji_occurrences"], 3);
+    assert_eq!(members[0]["reaction_adds"], 0);
+    assert_eq!(members[0]["total_actions"], 3);
+    assert_eq!(members[1]["emoji_occurrences"], 2);
+    assert_eq!(members[1]["reaction_adds"], 1);
+    assert_eq!(members[1]["normal_reactions"], 1);
+    assert_eq!(members[1]["super_reactions"], 0);
+    assert_eq!(members[1]["sticker_sends"], 0);
+    assert_eq!(members[3]["reaction_adds"], 1);
+    assert_eq!(members[3]["super_reactions"], 1);
+    let server_members = env
+        .get(&format!("{snap}/members?emoji_source=server"), &admin)
+        .await;
+    assert_eq!(server_members.json["total"], 3);
+    assert_eq!(server_members.json["items"][0]["user"]["id"], BOB);
+    assert_eq!(server_members.json["items"][0]["sticker_sends"], 1);
+
+    // ---- Channels ----
+    let unicode_channels = env
+        .get(&format!("{snap}/channels?emoji_source=unicode"), &admin)
+        .await;
+    assert_eq!(unicode_channels.json["total"], 5);
+    let channels = unicode_channels.json["items"].as_array().unwrap();
+    let find_channel = |id: &str| {
+        channels
+            .iter()
+            .find(|c| c["channel_id"] == id)
+            .unwrap_or_else(|| panic!("missing channel {id}"))
+    };
+    let t1 = find_channel(T1);
+    assert_eq!(t1["emoji_occurrences"], 4);
+    assert_eq!(t1["reaction_adds"], 3);
+    assert_eq!(t1["sticker_sends"], 0);
+    assert_eq!(t1["total_actions"], 7);
+    assert_eq!(t1["unique_members"], 4);
+    let t2 = find_channel(T2);
+    assert_eq!(t2["emoji_occurrences"], 1);
+    assert_eq!(t2["reaction_adds"], 1);
+    assert_eq!(t2["sticker_sends"], 0);
+    assert_eq!(t2["total_actions"], 2);
+    assert_eq!(t2["unique_members"], 2);
+    let th2 = find_channel(TH2);
+    assert_eq!(th2["total_actions"], 0);
+    assert_eq!(th2["unique_members"], 0);
+
+    // ---- Time series ----
+    let ts = env
+        .get(&format!("{snap}/timeseries?emoji_source=unicode"), &admin)
+        .await;
+    assert_eq!(ts.status, StatusCode::OK, "{}", ts.body);
+    let points = ts.json["points"].as_array().unwrap();
+    let sum_emoji: i64 = points
+        .iter()
+        .map(|p| p["message_emoji"].as_i64().unwrap())
+        .sum();
+    let sum_reactions: i64 = points.iter().map(|p| p["reaction"].as_i64().unwrap()).sum();
+    let sum_stickers: i64 = points.iter().map(|p| p["sticker"].as_i64().unwrap()).sum();
+    assert_eq!((sum_emoji, sum_reactions, sum_stickers), (7, 4, 0));
+
+    // ---- Detail endpoints respect the source filter ----
+    let fire_detail = env
+        .get(
+            &format!(
+                "{snap}/emojis/detail?kind=messages&emoji_source=unicode&emoji_key=unicode:%F0%9F%94%A5"
+            ),
+            &admin,
+        )
+        .await;
+    assert_eq!(fire_detail.status, StatusCode::OK, "{}", fire_detail.body);
+    assert_eq!(fire_detail.json["count"], 6);
+    assert!((fire_detail.json["share"].as_f64().unwrap() - 6.0 / 7.0).abs() < 1e-9);
+    // The same emoji is excluded when the active source filter is server-only.
+    let fire_excluded = env
+        .get(
+            &format!(
+                "{snap}/emojis/detail?kind=messages&emoji_source=server&emoji_key=unicode:%F0%9F%94%A5"
+            ),
+            &admin,
+        )
+        .await;
+    assert_eq!(fire_excluded.json["count"], 0);
+    assert_eq!(fire_excluded.json["share"], 0.0);
+    let sticker_detail = env
+        .get(
+            &format!("{snap}/stickers/detail?emoji_source=external&sticker_id={STICKER_OTHER}"),
+            &admin,
+        )
+        .await;
+    assert_eq!(sticker_detail.json["count"], 1);
+    assert_eq!(sticker_detail.json["share"], 1.0);
+    let sticker_excluded = env
+        .get(
+            &format!("{snap}/stickers/detail?emoji_source=server&sticker_id={STICKER_OTHER}"),
+            &admin,
+        )
+        .await;
+    assert_eq!(sticker_excluded.json["count"], 0);
+
+    // ---- Inventory is always server-owned, so it ignores only the emoji source filter ----
+    let inventory_default = env.get(&format!("{snap}/inventory"), &admin).await;
+    let inventory_filtered = env
+        .get(&format!("{snap}/inventory?emoji_source=unicode"), &admin)
+        .await;
+    let pepe_default = inventory_default.json["emojis"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["emoji_key"] == format!("custom:{EMOJI_PEPE}"))
+        .unwrap();
+    let pepe_filtered = inventory_filtered.json["emojis"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["emoji_key"] == format!("custom:{EMOJI_PEPE}"))
+        .unwrap();
+    assert_eq!(pepe_filtered["total_uses"], pepe_default["total_uses"]);
+    assert_eq!(pepe_filtered["total_uses"], 4);
+    let guild_sticker = inventory_filtered.json["stickers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["sticker_id"] == STICKER_GUILD)
+        .unwrap();
+    assert_eq!(guild_sticker["sends"], 1);
+
+    // Invalid source values are rejected.
+    let invalid = env
+        .get(&format!("{snap}/summary?emoji_source=wat"), &admin)
+        .await;
+    assert_eq!(invalid.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(invalid.json["error"]["code"], "validation_error");
+}
+
+#[tokio::test]
 async fn scan_creation_validates_inputs_and_state_transitions() {
     let env = setup_fixture().await;
     let admin = env.login_user("admin-1").await;

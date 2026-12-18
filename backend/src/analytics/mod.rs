@@ -24,6 +24,8 @@ pub struct RawQuery {
     #[serde(default)]
     pub reaction_kind: Option<String>,
     #[serde(default)]
+    pub emoji_source: Option<String>,
+    #[serde(default)]
     pub q: Option<String>,
     #[serde(default)]
     pub sort: Option<String>,
@@ -41,6 +43,51 @@ pub struct RawQuery {
     pub granularity: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum EmojiSourceFilter {
+    #[default]
+    All,
+    /// Custom emoji and stickers owned by the scanned server.
+    Server,
+    /// Custom emoji from other servers and non-inventory/standard stickers.
+    External,
+    /// Unicode emoji only (stickers never match).
+    Unicode,
+}
+
+impl EmojiSourceFilter {
+    pub fn parse(value: Option<&str>) -> Result<Self, AppError> {
+        match value.unwrap_or("all") {
+            "all" => Ok(Self::All),
+            "server" => Ok(Self::Server),
+            "external" => Ok(Self::External),
+            "unicode" => Ok(Self::Unicode),
+            _ => Err(AppError::Unprocessable(
+                "emoji_source must be 'all', 'server', 'external', or 'unicode'.".to_string(),
+            )),
+        }
+    }
+
+    /// Value stored in `scan_emojis.source` for message emoji and reaction emoji.
+    pub fn emoji_source_value(self) -> Option<&'static str> {
+        match self {
+            Self::All => None,
+            Self::Server => Some("guild"),
+            Self::External => Some("external"),
+            Self::Unicode => Some("unicode"),
+        }
+    }
+}
+
+/// Which fact table a filter clause is being applied to. This determines the author/reactor
+/// flag columns, whether reaction-kind applies, and how the emoji source filter is expressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FactTable {
+    MessageEmoji,
+    Reaction,
+    Sticker,
+}
+
 #[derive(Debug, Clone)]
 pub struct AnalyticsFilter {
     pub scan_id: String,
@@ -51,6 +98,7 @@ pub struct AnalyticsFilter {
     pub members_only: bool,
     /// None = all reaction types, Some(0) = normal, Some(1) = super.
     pub reaction_type: Option<i64>,
+    pub emoji_source: EmojiSourceFilter,
     pub q: Option<String>,
     pub sort: Option<String>,
     pub limit: i64,
@@ -58,6 +106,14 @@ pub struct AnalyticsFilter {
 }
 
 impl AnalyticsFilter {
+    /// Copy of the filter with the emoji source restriction removed (used by the server
+    /// inventory tab, which always describes server-owned assets).
+    pub fn without_emoji_source(&self) -> Self {
+        let mut clone = self.clone();
+        clone.emoji_source = EmojiSourceFilter::All;
+        clone
+    }
+
     pub fn like_pattern(&self) -> Option<String> {
         self.q.as_deref().map(like_pattern)
     }
@@ -124,6 +180,8 @@ pub fn parse_filter(scan_id: &str, raw: &RawQuery) -> Result<AnalyticsFilter, Ap
         }
     };
 
+    let emoji_source = EmojiSourceFilter::parse(raw.emoji_source.as_deref())?;
+
     let mut channel_ids: Vec<String> = Vec::new();
     if let Some(raw_channels) = &raw.channels {
         for part in raw_channels.split(',') {
@@ -171,6 +229,7 @@ pub fn parse_filter(scan_id: &str, raw: &RawQuery) -> Result<AnalyticsFilter, Ap
         channels_json,
         members_only,
         reaction_type,
+        emoji_source,
         q,
         sort,
         limit,
@@ -178,14 +237,14 @@ pub fn parse_filter(scan_id: &str, raw: &RawQuery) -> Result<AnalyticsFilter, Ap
     })
 }
 
-/// Append the common time/channel/author/reaction-type predicates for a fact table alias.
-/// `reaction` selects the reactor flag columns used by `reaction_reactors`.
+/// Append the common time/channel/author/reaction-type/source predicates for a fact table alias.
 pub fn push_filters(
     qb: &mut QueryBuilder<'_, Sqlite>,
     f: &AnalyticsFilter,
     alias: &str,
-    reaction: bool,
+    table: FactTable,
 ) {
+    let reaction = table == FactTable::Reaction;
     if let Some(from) = f.from {
         qb.push(format!(" AND {alias}.message_ts >= "))
             .push_bind(from);
@@ -219,6 +278,36 @@ pub fn push_filters(
     if reaction && let Some(reaction_type) = f.reaction_type {
         qb.push(format!(" AND {alias}.reaction_type = "))
             .push_bind(reaction_type);
+    }
+
+    // Emoji/sticker source filter. EXISTS keeps the clause independent of joins already
+    // present in a caller's query while using the (scan_id, key) primary keys.
+    match table {
+        FactTable::MessageEmoji | FactTable::Reaction => {
+            if let Some(source) = f.emoji_source.emoji_source_value() {
+                qb.push(format!(
+                    " AND EXISTS (SELECT 1 FROM scan_emojis src_e WHERE src_e.scan_id = {alias}.scan_id AND src_e.emoji_key = {alias}.emoji_key AND src_e.source = "
+                ))
+                .push_bind(source.to_string())
+                .push(")");
+            }
+        }
+        FactTable::Sticker => match f.emoji_source {
+            EmojiSourceFilter::All => {}
+            EmojiSourceFilter::Server => {
+                qb.push(format!(
+                    " AND EXISTS (SELECT 1 FROM scan_stickers src_s WHERE src_s.scan_id = {alias}.scan_id AND src_s.sticker_id = {alias}.sticker_id AND src_s.source = 'guild')"
+                ));
+            }
+            EmojiSourceFilter::External => {
+                qb.push(format!(
+                    " AND EXISTS (SELECT 1 FROM scan_stickers src_s WHERE src_s.scan_id = {alias}.scan_id AND src_s.sticker_id = {alias}.sticker_id AND src_s.source = 'other')"
+                ));
+            }
+            EmojiSourceFilter::Unicode => {
+                qb.push(" AND 1 = 0");
+            }
+        },
     }
 }
 
