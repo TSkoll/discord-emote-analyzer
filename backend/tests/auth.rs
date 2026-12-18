@@ -553,6 +553,62 @@ async fn memberships_refresh_tokens_refresh_and_access_is_revoked_after_leaving(
 }
 
 #[tokio::test]
+async fn spa_fallback_serves_index_with_ok_for_client_routes_but_not_for_unknown_api_paths() {
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+
+    let env = setup_env().await;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("index.html"),
+        "<!doctype html><title>SPA shell</title>",
+    )
+    .unwrap();
+    let app = emote_analyzer::build_app(env.state.clone(), Some(dir.path().to_path_buf()));
+
+    let page = app
+        .clone()
+        .oneshot(
+            axum::http::Request::builder()
+                .uri("/snapshots/12f45ed0-0000-0000-0000-000000000000?tab=reactions")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(page.status(), StatusCode::OK);
+    let body = page.into_body().collect().await.unwrap().to_bytes();
+    assert!(String::from_utf8_lossy(&body).contains("SPA shell"));
+
+    // API 404s still return the JSON error envelope rather than the SPA shell.
+    let api = app
+        .clone()
+        .oneshot(
+            axum::http::Request::builder()
+                .uri("/api/not-a-route")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(api.status(), StatusCode::NOT_FOUND);
+    let body = api.into_body().collect().await.unwrap().to_bytes();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["error"]["code"], "not_found");
+
+    let health = app
+        .oneshot(
+            axum::http::Request::builder()
+                .uri("/api/health")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(health.status(), StatusCode::OK);
+}
+
+#[tokio::test]
 async fn logout_requires_csrf_revokes_discord_token_and_clears_cookie() {
     let env = setup_env().await;
     let admin = env.login_user("admin-1").await;

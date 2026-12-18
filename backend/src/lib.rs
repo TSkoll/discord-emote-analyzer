@@ -44,7 +44,9 @@ pub fn build_app(state: AppState, frontend_dir: Option<PathBuf>) -> Router {
     if let Some(dir) = frontend_dir {
         let index = dir.join("index.html");
         if dir.is_dir() && index.is_file() {
-            let serve = ServeDir::new(&dir).not_found_service(ServeFile::new(&index));
+            // Missing files fall back to index.html with status 200 so client-side routes
+            // such as /snapshots/:id work on a full page load or refresh.
+            let serve = ServeDir::new(&dir).fallback(ServeFile::new(&index));
             app = app.fallback_service(serve);
         } else {
             app = app.fallback(frontend_not_built);
