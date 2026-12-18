@@ -16,9 +16,11 @@ import { SortableHeader } from "@/components/SortableHeader";
 import { EmptyState, ErrorPanel, LoadingPanel } from "@/components/States";
 import { StickerCell } from "@/components/StickerCell";
 import {
+  getInventoryStickerDetail,
   getStickerDetail,
   getStickers,
   type AnalyticsFilterParams,
+  type InventoryStickerRow,
   type StickerRow,
 } from "@/lib/api";
 import {
@@ -47,32 +49,49 @@ const SORT_OPTIONS: SelectOption[] = [
   { value: "name", label: "Name" },
 ];
 
-function StickerDetailDialog({
+export function StickerDetailDialog({
   snapshotId,
   filters,
   filterKey,
   row,
+  inventory = false,
   onClose,
 }: {
   snapshotId: string;
   filters: AnalyticsFilterParams;
   filterKey: string;
-  row: StickerRow | null;
+  row: StickerRow | InventoryStickerRow | null;
+  /** Inventory detail ignores emoji source and reads guild-owned inventory rows. */
+  inventory?: boolean;
   onClose: () => void;
 }) {
   const open = row !== null;
   const detailQuery = useQuery({
-    queryKey: ["snapshot", snapshotId, "stickers", "detail", row?.sticker_id ?? "", filterKey],
+    queryKey: [
+      "snapshot",
+      snapshotId,
+      inventory ? "inventory-stickers" : "stickers",
+      "detail",
+      row?.sticker_id ?? "",
+      filterKey,
+    ],
     queryFn: () =>
-      getStickerDetail(snapshotId, {
-        stickerId: row?.sticker_id ?? "",
-        filters,
-      }),
+      inventory
+        ? getInventoryStickerDetail(snapshotId, {
+            stickerId: row?.sticker_id ?? "",
+            filters,
+          })
+        : getStickerDetail(snapshotId, {
+            stickerId: row?.sticker_id ?? "",
+            filters,
+          }),
     enabled: open,
     staleTime: 30_000,
   });
 
   const detail = detailQuery.data;
+  const source = row && "source" in row ? row.source : "guild";
+  const used = row && "used" in row ? row.used : null;
 
   return (
     <Dialog
@@ -91,7 +110,9 @@ function StickerDetailDialog({
                 STICKER DETAIL
               </DialogTitle>
               <DialogDescription className="eu-dialog-desc">
-                Sticker sends in this snapshot with the active dashboard filters applied.
+                {inventory
+                  ? "Server inventory sticker sends with the active date, channel, author scope and reaction kind filters applied. The emoji source filter does not apply."
+                  : "Sticker sends in this snapshot with the active dashboard filters applied."}
               </DialogDescription>
             </div>
             <DialogClose className="eu-btn dea-btn-sm" data-variant="secondary">
@@ -111,9 +132,16 @@ function StickerDetailDialog({
               />
               <div className="dea-detail-identity-meta">
                 <div className="dea-detail-tags">
-                  <SourceBadge source={row.source} />
+                  <SourceBadge source={source} />
                   <Badge>{stickerFormatLabel(row.format_type).toUpperCase()}</Badge>
-                  {detail ? (
+                  {used !== null ? (
+                    used ? (
+                      <Badge variant="mint">USED</Badge>
+                    ) : (
+                      <Badge className="dea-badge-unused">UNUSED</Badge>
+                    )
+                  ) : null}
+                  {!inventory && detail ? (
                     detail.sticker.in_guild ? (
                       <Badge variant="mint">IN SERVER</Badge>
                     ) : (

@@ -6,8 +6,12 @@ import {
   cancelScan,
   createScan,
   deleteScan,
+  getChannelDetail,
   getEmojis,
+  getInventoryEmojiDetail,
+  getInventoryStickerDetail,
   getMe,
+  getMemberDetail,
   getTimeseries,
   setCsrfToken,
   setUnauthorizedHandler,
@@ -229,5 +233,34 @@ describe("apiFetch", () => {
     expect(parsed.searchParams.get("offset")).toBe("50");
     expect(parsed.searchParams.get("channels")).toBe("10");
     expect(parsed.searchParams.get("reaction_kind")).toBe("normal");
+  });
+
+  it("builds detail URLs for members, channels and inventory assets", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      jsonResponse({}),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await getMemberDetail("snap/1", { userId: "user 1", filters: { channels: ["10"] } });
+    await getChannelDetail("snap/1", { channelId: "chan&1" });
+    await getInventoryEmojiDetail("snap/1", {
+      emojiKey: "custom:123",
+      filters: { emoji_source: "unicode" },
+    });
+    await getInventoryStickerDetail("snap/1", { stickerId: "456" });
+
+    const urls = fetchMock.mock.calls.map((call) => call[0] as string);
+    expect(urls[0]).toBe(
+      "/api/snapshots/snap%2F1/members/detail?user_id=user+1&channels=10",
+    );
+    expect(urls[1]).toBe(
+      "/api/snapshots/snap%2F1/channels/detail?channel_id=chan%261",
+    );
+    expect(urls[2]).toBe(
+      "/api/snapshots/snap%2F1/inventory/emojis/detail?emoji_key=custom%3A123&emoji_source=unicode",
+    );
+    expect(urls[3]).toBe(
+      "/api/snapshots/snap%2F1/inventory/stickers/detail?sticker_id=456",
+    );
   });
 });

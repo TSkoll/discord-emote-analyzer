@@ -1,5 +1,13 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@ui-sdk/react/dialog";
 import { Badge } from "@/components/Badges";
 import { EvaSelect, type SelectOption } from "@/components/EvaSelect";
 import { Pagination } from "@/components/Pagination";
@@ -7,10 +15,16 @@ import { SearchInput } from "@/components/SearchInput";
 import { SortableHeader } from "@/components/SortableHeader";
 import { EmptyState, ErrorPanel, LoadingPanel } from "@/components/States";
 import { UserAvatar } from "@/components/UserAvatar";
-import { getMembers, type AnalyticsFilterParams } from "@/lib/api";
+import {
+  getMemberDetail,
+  getMembers,
+  type AnalyticsFilterParams,
+  type MemberRow,
+} from "@/lib/api";
 import { filtersKey, formatNumber, userDisplayName } from "@/lib/format";
 import { useDebouncedValue } from "@/lib/hooks";
 import { nextSort, selectSort, type ColumnSort } from "@/lib/sort";
+import { DetailChannels, DetailDailyChart, DetailEmojis, DetailMetrics } from "./shared";
 
 const PAGE_SIZES = [10, 25, 50, 100];
 
@@ -22,6 +36,132 @@ const SORT_OPTIONS: SelectOption[] = [
   { value: "messages", label: "Messages sent" },
   { value: "name", label: "Name" },
 ];
+
+function MemberDetailDialog({
+  snapshotId,
+  filters,
+  filterKey,
+  row,
+  onClose,
+}: {
+  snapshotId: string;
+  filters: AnalyticsFilterParams;
+  filterKey: string;
+  row: MemberRow | null;
+  onClose: () => void;
+}) {
+  const open = row !== null;
+  const detailQuery = useQuery({
+    queryKey: ["snapshot", snapshotId, "members", "detail", row?.user.id ?? "", filterKey],
+    queryFn: () => getMemberDetail(snapshotId, { userId: row?.user.id ?? "", filters }),
+    enabled: open,
+    staleTime: 30_000,
+  });
+
+  const detail = detailQuery.data;
+  const display = row ? userDisplayName(row.user) : "";
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <DialogBackdrop className="eu-dialog-backdrop" />
+      <DialogContent className="eu-dialog dea-detail-dialog">
+        <div className="eu-dialog-inner">
+          <div className="dea-detail-head">
+            <div>
+              <p className="dea-detail-kicker">MEMBER // メンバー詳細</p>
+              <DialogTitle className="eu-dialog-title">MEMBER DETAIL</DialogTitle>
+              <DialogDescription className="eu-dialog-desc">
+                Activity breakdown in this snapshot with the active dashboard filters applied.
+              </DialogDescription>
+            </div>
+            <DialogClose className="eu-btn dea-btn-sm" data-variant="secondary">
+              CLOSE
+            </DialogClose>
+          </div>
+
+          {row ? (
+            <div className="dea-detail-identity">
+              <UserAvatar user={row.user} size={64} />
+              <div className="dea-detail-identity-meta">
+                <span className="dea-identity-name">{display}</span>
+                <div className="dea-detail-tags">
+                  {row.user.is_bot ? <Badge variant="blue">BOT</Badge> : null}
+                  {row.user.is_webhook ? <Badge>WEBHOOK</Badge> : null}
+                </div>
+                <span className="dea-detail-key">
+                  @{row.user.username} · USER ID {row.user.id}
+                </span>
+              </div>
+            </div>
+          ) : null}
+
+          {open && detailQuery.isPending ? (
+            <LoadingPanel label="Loading member details" />
+          ) : open && detailQuery.isError ? (
+            <ErrorPanel
+              title="COULD NOT LOAD MEMBER DETAIL"
+              error={detailQuery.error}
+              onRetry={() => void detailQuery.refetch()}
+            />
+          ) : detail ? (
+            <>
+              <DetailMetrics
+                items={[
+                  {
+                    label: "TOTAL EMOTES",
+                    value: formatNumber(detail.total_actions),
+                    caption: "Message emoji + reactions + stickers",
+                  },
+                  {
+                    label: "MESSAGES SENT",
+                    value: formatNumber(detail.messages_sent),
+                    caption: "All included messages in filter scope",
+                  },
+                  {
+                    label: "EMOJI OCCURRENCES",
+                    value: formatNumber(detail.emoji_occurrences),
+                    caption: `${formatNumber(detail.emoji_messages)} messages`,
+                  },
+                  {
+                    label: "REACTIONS GIVEN",
+                    value: formatNumber(detail.reaction_adds),
+                    caption: `${formatNumber(detail.normal_reactions)} normal · ${formatNumber(
+                      detail.super_reactions,
+                    )} super`,
+                  },
+                  {
+                    label: "STICKERS SENT",
+                    value: formatNumber(detail.sticker_sends),
+                  },
+                ]}
+              />
+              <DetailDailyChart
+                points={detail.timeseries}
+                title="DAILY EMOTE ACTIVITY"
+                description="Message emoji + reactions + stickers per UTC day. Reaction timing uses the reacted-to message's date."
+                seriesLabel="EMOTES"
+              />
+              <div className="dea-detail-columns">
+                <DetailEmojis emojis={detail.top_emojis} label="EMOTES" />
+                <DetailChannels channels={detail.channels} label="EMOTES" />
+              </div>
+              <div className="eu-dialog-actions">
+                <DialogClose className="eu-btn" data-variant="secondary">
+                  CLOSE
+                </DialogClose>
+              </div>
+            </>
+          ) : null}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 export function MembersTab({
   snapshotId,
@@ -36,11 +176,16 @@ export function MembersTab({
   const [sort, setSort] = useState<ColumnSort>({ key: "total_actions", dir: "desc" });
   const [limit, setLimit] = useState(25);
   const [offset, setOffset] = useState(0);
+  const [detailRow, setDetailRow] = useState<MemberRow | null>(null);
   const noteId = useId();
 
   useEffect(() => {
     setOffset(0);
   }, [debouncedSearch, sort.key, sort.dir, limit, filterKey]);
+
+  useEffect(() => {
+    setDetailRow(null);
+  }, [filterKey]);
 
   const query = useQuery({
     queryKey: [
@@ -180,6 +325,9 @@ export function MembersTab({
                     dir={sort.dir}
                     onSort={handleSort}
                   />
+                  <th scope="col">
+                    <span className="dea-sr-only">Details</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -217,6 +365,17 @@ export function MembersTab({
                         </span>
                       </td>
                       <td className="eu-td-mono dea-num">{formatNumber(row.sticker_sends)}</td>
+                      <td className="dea-actions-cell">
+                        <button
+                          type="button"
+                          className="eu-btn dea-btn-sm"
+                          data-variant="secondary"
+                          onClick={() => setDetailRow(row)}
+                          aria-label={`Details for ${display}`}
+                        >
+                          DETAILS
+                        </button>
+                      </td>
                     </tr>
                   );
                 })}
@@ -238,6 +397,14 @@ export function MembersTab({
           />
         </>
       )}
+
+      <MemberDetailDialog
+        snapshotId={snapshotId}
+        filters={filters}
+        filterKey={filterKey}
+        row={detailRow}
+        onClose={() => setDetailRow(null)}
+      />
     </div>
   );
 }

@@ -357,6 +357,11 @@ export interface DetailChannelRow {
   count: number;
 }
 
+export interface DetailEmojiRow {
+  emoji: EmojiMetaDto;
+  count: number;
+}
+
 export interface EmojiDetailResponse {
   emoji: EmojiMetaDto;
   usage: EmojiUsageKind;
@@ -442,6 +447,21 @@ export interface MemberListResponse {
   offset: number;
 }
 
+export interface MemberDetailResponse {
+  member: MemberUser;
+  messages_sent: number;
+  emoji_occurrences: number;
+  emoji_messages: number;
+  reaction_adds: number;
+  normal_reactions: number;
+  super_reactions: number;
+  sticker_sends: number;
+  total_actions: number;
+  timeseries: CountPoint[];
+  top_emojis: DetailEmojiRow[];
+  channels: DetailChannelRow[];
+}
+
 export interface ChannelRow {
   channel_id: string;
   name: string;
@@ -462,6 +482,28 @@ export interface ChannelListResponse {
   total: number;
   limit: number;
   offset: number;
+}
+
+export interface ChannelMetaDto {
+  channel_id: string;
+  name: string;
+  kind: string;
+  parent_id: string | null;
+  parent_name: string | null;
+  is_thread: boolean;
+}
+
+export interface ChannelDetailResponse {
+  channel: ChannelMetaDto;
+  messages_sent: number;
+  emoji_occurrences: number;
+  reaction_adds: number;
+  sticker_sends: number;
+  total_actions: number;
+  unique_members: number;
+  timeseries: CountPoint[];
+  top_users: DetailUserRow[];
+  top_emojis: DetailEmojiRow[];
 }
 
 export interface InventoryEmojiRow {
@@ -489,6 +531,18 @@ export interface InventoryStickerRow {
 export interface InventoryResponse {
   emojis: InventoryEmojiRow[];
   stickers: InventoryStickerRow[];
+}
+
+export interface InventoryEmojiDetailResponse {
+  emoji: EmojiMetaDto;
+  message_occurrences: number;
+  reaction_adds: number;
+  total_uses: number;
+  messages: number;
+  unique_users: number;
+  timeseries: CountPoint[];
+  top_users: DetailUserRow[];
+  channels: DetailChannelRow[];
 }
 
 /**
@@ -849,6 +903,24 @@ export function getChannels(snapshotId: string, params: ListParams): Promise<Cha
   });
 }
 
+export function getChannelDetail(
+  snapshotId: string,
+  params: { channelId: string; filters?: AnalyticsFilterParams },
+): Promise<ChannelDetailResponse> {
+  return apiFetch<ChannelDetailResponse>(`/snapshots/${seg(snapshotId)}/channels/detail`, {
+    query: analyticsQuery({ channel_id: params.channelId }, params.filters),
+  });
+}
+
+export function getMemberDetail(
+  snapshotId: string,
+  params: { userId: string; filters?: AnalyticsFilterParams },
+): Promise<MemberDetailResponse> {
+  return apiFetch<MemberDetailResponse>(`/snapshots/${seg(snapshotId)}/members/detail`, {
+    query: analyticsQuery({ user_id: params.userId }, params.filters),
+  });
+}
+
 export function getInventory(
   snapshotId: string,
   filters?: AnalyticsFilterParams,
@@ -856,4 +928,28 @@ export function getInventory(
   return apiFetch<InventoryResponse>(`/snapshots/${seg(snapshotId)}/inventory`, {
     query: analyticsQuery({}, filters),
   });
+}
+
+export function getInventoryEmojiDetail(
+  snapshotId: string,
+  params: { emojiKey: string; filters?: AnalyticsFilterParams },
+): Promise<InventoryEmojiDetailResponse> {
+  return apiFetch<InventoryEmojiDetailResponse>(
+    `/snapshots/${seg(snapshotId)}/inventory/emojis/detail`,
+    {
+      query: analyticsQuery({ emoji_key: params.emojiKey }, params.filters),
+    },
+  );
+}
+
+export function getInventoryStickerDetail(
+  snapshotId: string,
+  params: { stickerId: string; filters?: AnalyticsFilterParams },
+): Promise<StickerDetailResponse> {
+  return apiFetch<StickerDetailResponse>(
+    `/snapshots/${seg(snapshotId)}/inventory/stickers/detail`,
+    {
+      query: analyticsQuery({ sticker_id: params.stickerId }, params.filters),
+    },
+  );
 }

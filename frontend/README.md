@@ -77,17 +77,34 @@ every permission and returns 401/403/404 as appropriate.
   **Messages sent** column and sorting option; member rows remain limited to
   members with at least one emote action, so reaction-only members show 0
   messages.
-- **Detail dialogs** (Message Emojis, Reactions, Stickers): EVA Dialog with
-  identity header, metric grid, UTC daily `EvaLineChart`, top users and top
-  channels from `/emojis/detail` and `/stickers/detail`.
+- **Detail dialogs**: every data row in Message Emojis, Reactions, Stickers, Members,
+  Channels and both Inventory tables has a **DETAILS** button opening an EVA
+  Dialog with an identity header, metric grid, UTC daily `EvaLineChart` and top
+  breakdown tables, all queried with the active filters:
+  - Message Emojis / Reactions and Stickers show their existing identity, metrics,
+    top users and top channels from `/emojis/detail` and `/stickers/detail`.
+  - Members show avatar, bot/webhook tags and user ID, total emotes, messages sent,
+    emoji occurrences/messages, normal/super reactions, stickers sent, daily emote
+    activity, top emojis (message emoji + reactions) and top channels from
+    `/members/detail`.
+  - Channels show the channel glyph, kind, thread/parent metadata and ID, total
+    emotes, messages sent, emoji occurrences, reactions, stickers, unique members,
+    daily emote activity, top users and top emojis from `/channels/detail`.
+  - Inventory emoji rows show server-owned identity, USED/UNUSED tag, message uses,
+    reaction adds, total uses, distinct messages and unique users, daily inventory
+    uses, top users and top channels from `/inventory/emojis/detail`. Inventory
+    sticker rows reuse the sticker dialog with `/inventory/stickers/detail`; both
+    inventory endpoints ignore the emoji source filter like the inventory tables.
+  - The top breakdown tables added for members/channels are top users, top emojis
+    (with `EmojiCell`), and top channels using the shared detail table components.
 - **Inventory**: server-owned emoji and sticker tables with usage counts,
-  `UNUSED` emphasis, and a **SHOW UNUSED ONLY** switch. Both tables have
-  click-to-sort column headers (name, status, and usage columns) sorted locally
-  over the full returned inventory; the initial order remains unused-first.
-  Counts respect the active date, channel, author scope and reaction kind
-  filters (and the snapshot coverage), and intentionally ignore the emoji source
-  filter because every row is server-owned. The switch uses app-level CSS to
-  keep its thumb inside the track in all themes and states.
+  `UNUSED` emphasis, a **SHOW UNUSED ONLY** switch and per-row **DETAILS**
+  dialogs. Both tables have click-to-sort column headers (name, status, and usage
+  columns) sorted locally over the full returned inventory; the initial order
+  remains unused-first. Counts respect the active date, channel, author scope and
+  reaction kind filters (and the snapshot coverage), and intentionally ignore the
+  emoji source filter because every row is server-owned. The switch uses
+  app-level CSS to keep its thumb inside the track in all themes and states.
 - **Semantics surfaced in the UI**: reactions are bucketed by the reacted-to
   message's date (Discord's REST API exposes no reaction timestamps); analytics
   buckets are UTC days, weeks (Monday start) and months; shares use the filtered
@@ -184,10 +201,10 @@ frontend/
          ├─ OverviewTab.tsx    # KPIs, stacked area + messages-vs-emotes line charts, coverage, top-5 leaderboards
          ├─ EmojiTabs.tsx      # Message Emojis + Reactions tables and detail dialog
          ├─ StickersTab.tsx    # sticker leaderboard and detail dialog
-         ├─ MembersTab.tsx
-         ├─ ChannelsTab.tsx
-         ├─ InventoryTab.tsx
-         ├─ shared.tsx         # detail metrics, daily chart, top users/channels
+         ├─ MembersTab.tsx     # member leaderboard, sorting and detail dialog
+         ├─ ChannelsTab.tsx    # channel breakdown, sorting and detail dialog
+         ├─ InventoryTab.tsx   # server inventory tables, local sorting and detail dialogs
+         ├─ shared.tsx         # detail metrics, daily chart, top users/emojis/channels
          └─ tabs.ts            # tab ids + labels
 ```
 
@@ -236,14 +253,14 @@ pnpm dlx shadcn@latest add https://www.ff.bio/r/eva-all.json -y
 ## Testing & verification
 
 - `pnpm typecheck` — passes.
-- `pnpm test` — 36 Vitest tests across `src/lib/format.test.ts`,
+- `pnpm test` — 37 Vitest tests across `src/lib/format.test.ts`,
   `src/lib/api.test.ts` and `src/lib/sort.test.ts`: number/percent/date
   formatting, local date parsing and validation, filter conversion
   (`toApiFilters`/`filtersKey`/active counts), UTC bucket labels, Discord asset
   URLs (including snowflake default-avatar index), column sort defaults/toggles
   and comparisons, and API fetch behaviour (credentials, query strings including
-  `sort_dir`, CSRF headers and lazy token fetch, 204, typed errors, 401 handler,
-  network failures).
+  `sort_dir` and member/channel/inventory detail URLs, CSRF headers and lazy
+  token fetch, 204, typed errors, 401 handler, network failures).
 - `pnpm build` — passes; Vite reports a >500 kB main chunk warning (single
   bundle with `@ui-sdk/*`; no route-level code splitting yet).
 - **Visual/behavioural verification** was run during development against the
@@ -268,7 +285,11 @@ pnpm dlx shadcn@latest add https://www.ff.bio/r/eva-all.json -y
   click-to-sort headers on Message Emojis, Reactions, Stickers, Members,
   Channels and both Inventory tables (active `aria-sort`, direction toggles,
   sorted row order, dropdown sync, Modern/Mono styling, 390 px table-wrap
-  scrolling without page overflow, and no page/console errors).
+  scrolling without page overflow, and no page/console errors). A later pass
+  verified DETAILS dialogs for Members, Channels (including threads), used and
+  unused Inventory emoji/stickers (zeros and empty chart states for unused
+  assets, source-independent counts under an emoji source filter), Modern/Mono
+  dialog theming, and mobile dialog fit at 390 px.
 
 ## Caveats
 

@@ -1,8 +1,14 @@
 import type { ReactNode } from "react";
 import { Badge } from "@/components/Badges";
+import { EmojiCell } from "@/components/EmojiCell";
 import { EvaLineChart } from "@/components/evangelion/line-chart";
 import { UserAvatar } from "@/components/UserAvatar";
-import type { CountPoint, DetailChannelRow, DetailUserRow } from "@/lib/api";
+import type {
+  CountPoint,
+  DetailChannelRow,
+  DetailEmojiRow,
+  DetailUserRow,
+} from "@/lib/api";
 import {
   formatCompactNumber,
   formatNumber,
@@ -33,10 +39,12 @@ export function DetailDailyChart({
   points,
   title = "DAILY USES",
   description,
+  seriesLabel = "USES",
 }: {
   points: CountPoint[];
   title?: string;
   description: string;
+  seriesLabel?: string;
 }) {
   if (points.length === 0) {
     return (
@@ -58,7 +66,7 @@ export function DetailDailyChart({
         className="dea-detail-chart"
         data={data}
         xKey="label"
-        series={[{ key: "uses", label: "USES", tone: "amber" }]}
+        series={[{ key: "uses", label: seriesLabel, tone: "amber" }]}
         height={210}
         title={title}
         titleJp="日別"
@@ -122,6 +130,56 @@ export function DetailUsers({
                   </tr>
                 );
               })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function DetailEmojis({
+  emojis,
+  label = "USES",
+}: {
+  emojis: DetailEmojiRow[];
+  label?: string;
+}) {
+  return (
+    <section className="dea-detail-section" aria-label="Top emojis">
+      <h3 className="dea-detail-heading">TOP EMOJIS</h3>
+      {emojis.length === 0 ? (
+        <p className="dea-field-hint">No emoji breakdown available in this scope.</p>
+      ) : (
+        <div className="eu-table-wrap">
+          <table className="eu-table dea-table dea-detail-table">
+            <thead>
+              <tr>
+                <th scope="col">#</th>
+                <th scope="col">Emoji</th>
+                <th scope="col">{label}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {emojis.map((row, index) => (
+                <tr key={row.emoji.emoji_key}>
+                  <td className="eu-td-mono dea-rank">{index + 1}</td>
+                  <td>
+                    <EmojiCell
+                      emoji={{
+                        emojiKey: row.emoji.emoji_key,
+                        kind: row.emoji.kind,
+                        customEmojiId: row.emoji.custom_emoji_id,
+                        name: row.emoji.name,
+                        display: row.emoji.display,
+                        animated: row.emoji.animated,
+                      }}
+                      size="sm"
+                    />
+                  </td>
+                  <td className="eu-td-mono dea-num">{formatNumber(row.count)}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>

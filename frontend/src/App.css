@@ -2020,6 +2020,15 @@ button.dea-chip:hover {
   gap: 10px 16px;
 }
 
+.dea-detail-head > div {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.dea-detail-head > .eu-btn {
+  flex: 0 0 auto;
+}
+
 .dea-detail-kicker {
   margin: 0 0 6px;
   font: 400 10.5px/1.2 var(--eva-mono), monospace;
@@ -2071,6 +2080,26 @@ button.dea-chip:hover {
   gap: 6px;
   flex: 1 1 240px;
   min-width: 0;
+}
+
+.dea-identity-name {
+  font: 700 20px/1.15 var(--eva-telop), sans-serif;
+  letter-spacing: 0.03em;
+  color: var(--dea-ink);
+  overflow-wrap: anywhere;
+}
+
+.dea-detail-channel-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 56px;
+  width: 56px;
+  height: 56px;
+  border: 1px solid var(--dea-line-soft);
+  background: var(--dea-card-2);
+  color: var(--dea-accent);
+  font: 700 22px/1 var(--eva-mono), monospace;
 }
 
 .dea-detail-tags {

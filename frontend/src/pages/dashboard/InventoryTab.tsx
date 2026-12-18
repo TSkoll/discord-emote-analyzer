@@ -1,13 +1,22 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@ui-sdk/react/dialog";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
-import { Badge } from "@/components/Badges";
+import { Badge, SourceBadge } from "@/components/Badges";
 import { EmojiCell } from "@/components/EmojiCell";
 import { SortableHeader } from "@/components/SortableHeader";
 import { EmptyState, ErrorPanel, LoadingPanel } from "@/components/States";
 import { StickerCell } from "@/components/StickerCell";
 import {
   getInventory,
+  getInventoryEmojiDetail,
   type AnalyticsFilterParams,
   type InventoryEmojiRow,
   type InventoryStickerRow,
@@ -18,6 +27,13 @@ import {
   nextSort,
   type ColumnSort,
 } from "@/lib/sort";
+import {
+  DetailChannels,
+  DetailDailyChart,
+  DetailMetrics,
+  DetailUsers,
+} from "./shared";
+import { StickerDetailDialog } from "./StickersTab";
 
 function inventoryEmojiKind(row: InventoryEmojiRow): "custom" | "unicode" {
   return row.custom_emoji_id || row.emoji_key.startsWith("custom:") ? "custom" : "unicode";
@@ -83,6 +99,161 @@ function sortInventoryStickers(
   });
 }
 
+function InventoryEmojiDetailDialog({
+  snapshotId,
+  filters,
+  filterKey,
+  row,
+  onClose,
+}: {
+  snapshotId: string;
+  filters: AnalyticsFilterParams;
+  filterKey: string;
+  row: InventoryEmojiRow | null;
+  onClose: () => void;
+}) {
+  const open = row !== null;
+  const detailQuery = useQuery({
+    queryKey: [
+      "snapshot",
+      snapshotId,
+      "inventory",
+      "emojis",
+      "detail",
+      row?.emoji_key ?? "",
+      filterKey,
+    ],
+    queryFn: () =>
+      getInventoryEmojiDetail(snapshotId, {
+        emojiKey: row?.emoji_key ?? "",
+        filters,
+      }),
+    enabled: open,
+    staleTime: 30_000,
+  });
+
+  const detail = detailQuery.data;
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <DialogBackdrop className="eu-dialog-backdrop" />
+      <DialogContent className="eu-dialog dea-detail-dialog">
+        <div className="eu-dialog-inner">
+          <div className="dea-detail-head">
+            <div>
+              <p className="dea-detail-kicker">SERVER EMOJI // 絵文字詳細</p>
+              <DialogTitle className="eu-dialog-title">SERVER EMOJI DETAIL</DialogTitle>
+              <DialogDescription className="eu-dialog-desc">
+                Server-owned inventory emoji usage with the active date, channel, author scope and
+                reaction kind filters applied. The emoji source filter does not apply.
+              </DialogDescription>
+            </div>
+            <DialogClose className="eu-btn dea-btn-sm" data-variant="secondary">
+              CLOSE
+            </DialogClose>
+          </div>
+
+          {row ? (
+            <div className="dea-detail-identity">
+              <EmojiCell
+                size="lg"
+                emoji={{
+                  emojiKey: row.emoji_key,
+                  kind: inventoryEmojiKind(row),
+                  customEmojiId: row.custom_emoji_id,
+                  name: row.name,
+                  display: row.display,
+                  animated: row.animated,
+                }}
+              />
+              <div className="dea-detail-identity-meta">
+                <div className="dea-detail-tags">
+                  <SourceBadge source="guild" />
+                  {row.animated ? <Badge>ANIMATED</Badge> : null}
+                  {row.used ? (
+                    <Badge variant="mint">USED</Badge>
+                  ) : (
+                    <Badge className="dea-badge-unused">UNUSED</Badge>
+                  )}
+                  {row.available === false ? (
+                    <Badge variant="emergency">ASSET UNAVAILABLE</Badge>
+                  ) : null}
+                </div>
+                <span className="dea-detail-key">
+                  KEY {row.emoji_key}
+                  {row.custom_emoji_id ? ` · CUSTOM EMOJI ID ${row.custom_emoji_id}` : ""}
+                </span>
+              </div>
+            </div>
+          ) : null}
+
+          {open && detailQuery.isPending ? (
+            <LoadingPanel label="Loading inventory emoji details" />
+          ) : open && detailQuery.isError ? (
+            <ErrorPanel
+              title="COULD NOT LOAD INVENTORY EMOJI DETAIL"
+              error={detailQuery.error}
+              onRetry={() => void detailQuery.refetch()}
+            />
+          ) : detail ? (
+            <>
+              <DetailMetrics
+                items={[
+                  {
+                    label: "MESSAGE USES",
+                    value: formatNumber(detail.message_occurrences),
+                    caption: "Emoji occurrences in messages",
+                  },
+                  {
+                    label: "REACTION ADDS",
+                    value: formatNumber(detail.reaction_adds),
+                    caption: "Normal and super reactions",
+                  },
+                  {
+                    label: "TOTAL USES",
+                    value: formatNumber(detail.total_uses),
+                    caption: "Message uses + reaction adds",
+                  },
+                  {
+                    label: "MESSAGES",
+                    value: formatNumber(detail.messages),
+                    caption: "Distinct messages with either use",
+                  },
+                  {
+                    label: "UNIQUE USERS",
+                    value: formatNumber(detail.unique_users),
+                    caption: "Authors and reactors",
+                  },
+                ]}
+              />
+              <DetailDailyChart
+                points={detail.timeseries}
+                title="DAILY INVENTORY USES"
+                description="Message emoji occurrences + reaction adds per UTC day. Reaction timing uses the reacted-to message's date."
+                seriesLabel="USES"
+              />
+              <div className="dea-detail-columns">
+                <DetailUsers users={detail.top_users} label="USES" />
+                <DetailChannels channels={detail.channels} label="USES" />
+              </div>
+              <div className="eu-dialog-actions">
+                <DialogClose className="eu-btn" data-variant="secondary">
+                  CLOSE
+                </DialogClose>
+              </div>
+            </>
+          ) : null}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function InventoryTab({
   snapshotId,
   filters,
@@ -95,6 +266,13 @@ export function InventoryTab({
   // Keep the inventory's historical "unused first" default; header clicks can re-sort.
   const [emojiSort, setEmojiSort] = useState<ColumnSort>({ key: "total", dir: "asc" });
   const [stickerSort, setStickerSort] = useState<ColumnSort>({ key: "sends", dir: "asc" });
+  const [detailEmoji, setDetailEmoji] = useState<InventoryEmojiRow | null>(null);
+  const [detailSticker, setDetailSticker] = useState<InventoryStickerRow | null>(null);
+
+  useEffect(() => {
+    setDetailEmoji(null);
+    setDetailSticker(null);
+  }, [filterKey]);
 
   const query = useQuery({
     queryKey: ["snapshot", snapshotId, "inventory", filterKey],
@@ -233,6 +411,9 @@ export function InventoryTab({
                           dir={emojiSort.dir}
                           onSort={(key) => setEmojiSort((current) => nextSort(current, key))}
                         />
+                        <th scope="col">
+                          <span className="dea-sr-only">Details</span>
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
@@ -268,6 +449,17 @@ export function InventoryTab({
                           <td className="eu-td-mono dea-num">{formatNumber(row.reaction_adds)}</td>
                           <td className="eu-td-mono dea-num dea-num-strong">
                             {formatNumber(row.total_uses)}
+                          </td>
+                          <td className="dea-actions-cell">
+                            <button
+                              type="button"
+                              className="eu-btn dea-btn-sm"
+                              data-variant="secondary"
+                              onClick={() => setDetailEmoji(row)}
+                              aria-label={`Details for ${inventoryEmojiLabel(row)}`}
+                            >
+                              DETAILS
+                            </button>
                           </td>
                         </tr>
                       ))}
@@ -320,6 +512,9 @@ export function InventoryTab({
                           dir={stickerSort.dir}
                           onSort={(key) => setStickerSort((current) => nextSort(current, key))}
                         />
+                        <th scope="col">
+                          <span className="dea-sr-only">Details</span>
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
@@ -349,6 +544,17 @@ export function InventoryTab({
                           <td className="eu-td-mono dea-num dea-num-strong">
                             {formatNumber(row.sends)}
                           </td>
+                          <td className="dea-actions-cell">
+                            <button
+                              type="button"
+                              className="eu-btn dea-btn-sm"
+                              data-variant="secondary"
+                              onClick={() => setDetailSticker(row)}
+                              aria-label={`Details for ${row.name} sticker`}
+                            >
+                              DETAILS
+                            </button>
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -359,6 +565,22 @@ export function InventoryTab({
           </section>
         </>
       )}
+
+      <InventoryEmojiDetailDialog
+        snapshotId={snapshotId}
+        filters={filters}
+        filterKey={filterKey}
+        row={detailEmoji}
+        onClose={() => setDetailEmoji(null)}
+      />
+      <StickerDetailDialog
+        snapshotId={snapshotId}
+        filters={filters}
+        filterKey={filterKey}
+        row={detailSticker}
+        inventory
+        onClose={() => setDetailSticker(null)}
+      />
     </div>
   );
 }
