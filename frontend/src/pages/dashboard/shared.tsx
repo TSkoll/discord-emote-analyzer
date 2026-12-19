@@ -73,7 +73,7 @@ export function DetailDailyChart({
         description={description}
         dots={points.length <= 12}
         formatY={formatCompactNumber}
-        footerNote="UTC DAYS · BUCKET START"
+        footerNote="FULL SNAPSHOT WINDOW · UTC DAYS"
       />
     </section>
   );

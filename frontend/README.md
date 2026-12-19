@@ -79,8 +79,8 @@ every permission and returns 401/403/404 as appropriate.
   messages.
 - **Detail dialogs**: every data row in Message Emojis, Reactions, Stickers, Members,
   Channels and both Inventory tables has a **DETAILS** button opening an EVA
-  Dialog with an identity header, metric grid, UTC daily `EvaLineChart` and top
-  breakdown tables, all queried with the active filters:
+  Dialog with an identity header, metric grid, UTC daily `EvaLineChart` spanning the
+  full snapshot window, and top breakdown tables, all queried with the active filters:
   - Message Emojis / Reactions and Stickers show their existing identity, metrics,
     top users and top channels from `/emojis/detail` and `/stickers/detail`.
   - Members show avatar, bot/webhook tags and user ID, total emotes, messages sent,
@@ -287,9 +287,11 @@ pnpm dlx shadcn@latest add https://www.ff.bio/r/eva-all.json -y
   sorted row order, dropdown sync, Modern/Mono styling, 390 px table-wrap
   scrolling without page overflow, and no page/console errors). A later pass
   verified DETAILS dialogs for Members, Channels (including threads), used and
-  unused Inventory emoji/stickers (zeros and empty chart states for unused
-  assets, source-independent counts under an emoji source filter), Modern/Mono
-  dialog theming, and mobile dialog fit at 390 px.
+  unused Inventory emoji/stickers (zero metrics and flat-zero full-window charts
+  for unused assets, source-independent counts under an emoji source filter), Modern/Mono
+  dialog theming, and mobile dialog fit at 390 px. Detail charts were also
+  verified to span the full snapshot timeline (including trailing/leading zeros
+  and flat-zero charts for unused inventory assets).
 
 ## Caveats
 

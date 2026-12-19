@@ -162,7 +162,7 @@ Deployment notes:
 - **Messages:** every included message is recorded in `scan_messages` (IDs, channel, author, timestamp — never content), including plain messages with no emote activity. This drives the `Messages sent` KPI, `Emotes / message`, the `Messages vs Emotes` line chart, and the `Messages sent` columns and sorting in the Members and Channels tables. Message counts respect date range, channel selection, and author scope, but ignore emoji source and reaction kind filters so they always provide traffic context.
 - **Stickers:** every sticker item on included messages. Server stickers are distinguished from other/standard stickers when present in the guild inventory.
 - **People:** messages and reactions by bots and webhooks are collected and flagged. The dashboard defaults to human members only; switch `author_scope=all` (the "Include bots & webhooks" filter) to include them.
-- **Time buckets:** daily, weekly (Monday start), and monthly timeseries are grouped in UTC and zero-filled between the first and last non-empty bucket.
+- **Time buckets:** daily, weekly (Monday start), and monthly summary timeseries are grouped in UTC and zero-filled between the first and last non-empty bucket. Detail dialog charts span the full snapshot window (configured `date_from` or earliest captured message through `min(date_to, cutoff_at)`), with zero values on inactive days and for unused assets.
 - **Snapshots are current-state at scan time:** edits are visible in their current form, deleted messages/reactions are absent, and reactions added while a scan runs may be included. There is no retroactive recovery of deleted content.
 
 ## Access control and security
