@@ -372,10 +372,60 @@ pub struct DetailChannelRow {
     pub count: i64,
 }
 
-pub(super) fn zero_fill_days(points: Vec<(i64, i64)>) -> Vec<CountPoint> {
-    if points.is_empty() {
-        return Vec::new();
-    }
+/// Inclusive UTC day-bucket bounds for the snapshot's full timeline: from the scan's
+/// configured `date_from` (or its earliest captured message when scanning all history)
+/// through its effective end (`min(date_to, cutoff_at)`). Ignores active dashboard filters
+/// so detail charts always show the entire snapshot duration with zeros on inactive days.
+pub(super) async fn snapshot_day_bounds(
+    pool: &SqlitePool,
+    scan: &ScanRecord,
+) -> Result<Option<(i64, i64)>, sqlx::Error> {
+    let earliest = match scan.date_from {
+        Some(from) => Some(from),
+        None => {
+            let message_min: Option<i64> =
+                sqlx::query_scalar("SELECT MIN(message_ts) FROM scan_messages WHERE scan_id = ?")
+                    .bind(&scan.id)
+                    .fetch_one(pool)
+                    .await?;
+            match message_min {
+                Some(ts) => Some(ts),
+                // Snapshots captured before scan_messages existed fall back to their fact tables.
+                None => {
+                    sqlx::query_scalar(
+                        r#"
+                        SELECT MIN(ts) FROM (
+                            SELECT MIN(message_ts) AS ts FROM message_emoji_usage WHERE scan_id = ?
+                            UNION ALL
+                            SELECT MIN(message_ts) AS ts FROM sticker_usage WHERE scan_id = ?
+                            UNION ALL
+                            SELECT MIN(message_ts) AS ts FROM reaction_reactors WHERE scan_id = ?
+                        )
+                        "#,
+                    )
+                    .bind(&scan.id)
+                    .bind(&scan.id)
+                    .bind(&scan.id)
+                    .fetch_one(pool)
+                    .await?
+                }
+            }
+        }
+    };
+    let Some(earliest) = earliest else {
+        return Ok(None);
+    };
+    let latest = scan.effective_end_ms().max(earliest);
+    Ok(Some((
+        earliest.div_euclid(DAY_MS) * DAY_MS,
+        latest.div_euclid(DAY_MS) * DAY_MS,
+    )))
+}
+
+pub(super) fn zero_fill_days(
+    points: Vec<(i64, i64)>,
+    bounds: Option<(i64, i64)>,
+) -> Vec<CountPoint> {
     let map: BTreeMap<i64, i64> = points
         .into_iter()
         .map(|(day, count)| (day.div_euclid(DAY_MS) * DAY_MS, count))
@@ -383,8 +433,24 @@ pub(super) fn zero_fill_days(points: Vec<(i64, i64)>) -> Vec<CountPoint> {
             *acc.entry(day).or_insert(0) += count;
             acc
         });
-    let first = *map.keys().next().unwrap_or(&0);
-    let last = *map.keys().next_back().unwrap_or(&first);
+    let (first, last) = match bounds {
+        Some((first, last)) => {
+            let first = first.div_euclid(DAY_MS) * DAY_MS;
+            let last = last.div_euclid(DAY_MS) * DAY_MS;
+            // Defensive: keep any out-of-window point visible rather than dropping its count.
+            let first = map.keys().next().map(|&d| d.min(first)).unwrap_or(first);
+            let last = map.keys().next_back().map(|&d| d.max(last)).unwrap_or(last);
+            (first, last.max(first))
+        }
+        None => {
+            if map.is_empty() {
+                return Vec::new();
+            }
+            let first = *map.keys().next().unwrap_or(&0);
+            let last = *map.keys().next_back().unwrap_or(&first);
+            (first, last)
+        }
+    };
     let mut out = Vec::new();
     let mut day = first;
     let mut guard = 0usize;
@@ -429,6 +495,7 @@ pub async fn emoji_detail(
             "Emoji not found in this snapshot.".to_string(),
         ));
     };
+    let day_bounds = snapshot_day_bounds(pool, scan).await?;
     let users = load_user_meta(pool, &scan.id).await?;
     let channels_meta: HashMap<String, ChannelMetaRow> = load_channel_meta(pool, &scan.id)
         .await?
@@ -578,7 +645,7 @@ pub async fn emoji_detail(
         } else {
             0.0
         },
-        timeseries: zero_fill_days(series),
+        timeseries: zero_fill_days(series, day_bounds),
         top_users,
         channels,
     })
@@ -797,6 +864,7 @@ async fn sticker_detail_inner(
             "Sticker not found in this snapshot.".to_string(),
         ));
     };
+    let day_bounds = snapshot_day_bounds(pool, scan).await?;
     let users = load_user_meta(pool, &scan.id).await?;
     let channels_meta: HashMap<String, ChannelMetaRow> = load_channel_meta(pool, &scan.id)
         .await?
@@ -874,7 +942,7 @@ async fn sticker_detail_inner(
         } else {
             0.0
         },
-        timeseries: zero_fill_days(series),
+        timeseries: zero_fill_days(series, day_bounds),
         top_users,
         channels,
     })

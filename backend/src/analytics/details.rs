@@ -8,7 +8,7 @@ use crate::scanner::ScanRecord;
 
 use super::leaderboards::{
     CountPoint, DetailChannelRow, DetailUserRow, EmojiMetaDto, MemberUser, fallback_emoji_parts,
-    zero_fill_days,
+    snapshot_day_bounds, zero_fill_days,
 };
 use super::{
     AnalyticsFilter, ChannelMetaRow, EmojiMetaRow, FactTable, UserMetaRow, load_channel_meta,
@@ -269,12 +269,12 @@ async fn combined_user_totals_for_channel(
 }
 
 /// Daily total emote actions (message emoji + reactions + stickers) for one member or channel,
-/// zero-filled between the first and last active UTC day.
+/// grouped by UTC day. Callers zero-fill across the full snapshot window.
 async fn combined_daily_actions(
     pool: &SqlitePool,
     f: &AnalyticsFilter,
     scope: DetailScope<'_>,
-) -> Result<Vec<CountPoint>, sqlx::Error> {
+) -> Result<Vec<(i64, i64)>, sqlx::Error> {
     let mut daily: BTreeMap<i64, i64> = BTreeMap::new();
 
     let mut qb = QueryBuilder::<Sqlite>::new(
@@ -310,7 +310,7 @@ async fn combined_daily_actions(
         *daily.entry(bucket).or_insert(0) += count;
     }
 
-    Ok(zero_fill_days(daily.into_iter().collect()))
+    Ok(daily.into_iter().collect())
 }
 
 // ---------------------------------------------------------------------------
@@ -355,6 +355,7 @@ pub async fn member_detail(
     };
     let emoji_meta = load_emoji_meta(pool, &scan.id).await?;
     let channel_meta = load_channel_meta_map(pool, &scan.id).await?;
+    let day_bounds = snapshot_day_bounds(pool, scan).await?;
 
     let mut qb = QueryBuilder::<Sqlite>::new(
         "SELECT COALESCE(SUM(m.occurrences), 0), COUNT(DISTINCT m.message_id) FROM message_emoji_usage m WHERE m.scan_id = ",
@@ -400,7 +401,8 @@ pub async fn member_detail(
     let top_emojis = detail_emoji_rows(emoji_counts, &emoji_meta, TOP_EMOJIS_LIMIT);
     let channel_counts = combined_channel_totals_for_member(pool, f, user_id).await?;
     let channels = detail_channel_rows(channel_counts, &channel_meta, TOP_CHANNELS_LIMIT);
-    let timeseries = combined_daily_actions(pool, f, DetailScope::Member(user_id)).await?;
+    let daily = combined_daily_actions(pool, f, DetailScope::Member(user_id)).await?;
+    let timeseries = zero_fill_days(daily, day_bounds);
 
     Ok(MemberDetailResponse {
         member,
@@ -473,6 +475,7 @@ pub async fn channel_detail(
     };
     let users = load_user_meta(pool, &scan.id).await?;
     let emoji_meta = load_emoji_meta(pool, &scan.id).await?;
+    let day_bounds = snapshot_day_bounds(pool, scan).await?;
 
     let message_filter = f.for_messages();
     let mut qb =
@@ -528,7 +531,8 @@ pub async fn channel_detail(
     let top_users = detail_user_rows(user_counts, &users, TOP_USERS_LIMIT);
     let emoji_counts = combined_totals_by_emoji(pool, f, DetailScope::Channel(channel_id)).await?;
     let top_emojis = detail_emoji_rows(emoji_counts, &emoji_meta, TOP_EMOJIS_LIMIT);
-    let timeseries = combined_daily_actions(pool, f, DetailScope::Channel(channel_id)).await?;
+    let daily = combined_daily_actions(pool, f, DetailScope::Channel(channel_id)).await?;
+    let timeseries = zero_fill_days(daily, day_bounds);
 
     Ok(ChannelDetailResponse {
         channel,
@@ -581,6 +585,7 @@ pub async fn inventory_emoji_detail(
     let usage_filter = f.without_emoji_source();
     let users = load_user_meta(pool, &scan.id).await?;
     let channel_meta = load_channel_meta_map(pool, &scan.id).await?;
+    let day_bounds = snapshot_day_bounds(pool, scan).await?;
 
     let mut qb = QueryBuilder::<Sqlite>::new(
         "SELECT COALESCE(SUM(m.occurrences), 0) FROM message_emoji_usage m WHERE m.scan_id = ",
@@ -705,7 +710,7 @@ pub async fn inventory_emoji_detail(
         total_uses: message_occurrences + reaction_adds,
         messages,
         unique_users,
-        timeseries: zero_fill_days(daily.into_iter().collect()),
+        timeseries: zero_fill_days(daily.into_iter().collect(), day_bounds),
         top_users: detail_user_rows(user_totals, &users, TOP_USERS_LIMIT),
         channels: detail_channel_rows(channel_totals, &channel_meta, TOP_CHANNELS_LIMIT),
     })

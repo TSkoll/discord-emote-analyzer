@@ -724,12 +724,28 @@ async fn admin_scan_end_to_end_with_full_analytics() {
     assert_eq!(pepe_detail.json["unique_users"], 3);
     assert!((pepe_detail.json["share"].as_f64().unwrap() - 3.0 / 11.0).abs() < 1e-9);
     let pepe_series = pepe_detail.json["timeseries"].as_array().unwrap();
-    assert_eq!(pepe_series.len(), 5, "Jan 10..Jan 14 zero-filled");
-    let pepe_counts: Vec<i64> = pepe_series
-        .iter()
-        .map(|p| p["count"].as_i64().unwrap())
-        .collect();
-    assert_eq!(pepe_counts, vec![1, 1, 0, 0, 1]);
+    let (snapshot_first, snapshot_last, snapshot_day_count) = fixture_snapshot_bounds(&detail);
+    assert_eq!(
+        pepe_series.len(),
+        snapshot_day_count,
+        "detail charts span the full snapshot timeline"
+    );
+    assert_eq!(pepe_series[0]["bucket_start"], snapshot_first);
+    assert_eq!(pepe_series.last().unwrap()["bucket_start"], snapshot_last);
+    let jan10_ms = chrono::DateTime::parse_from_rfc3339("2026-01-10T00:00:00Z")
+        .unwrap()
+        .timestamp_millis();
+    let day_ms = 86_400_000i64;
+    assert_eq!(point_count(pepe_series, jan10_ms), 1);
+    assert_eq!(point_count(pepe_series, jan10_ms + day_ms), 1);
+    assert_eq!(point_count(pepe_series, jan10_ms + 4 * day_ms), 1);
+    assert_eq!(
+        pepe_series
+            .iter()
+            .map(|p| p["count"].as_i64().unwrap())
+            .sum::<i64>(),
+        3
+    );
     let top_users = pepe_detail.json["top_users"].as_array().unwrap();
     assert_eq!(top_users.len(), 3);
     assert_eq!(top_users[0]["user_id"], ALICE);
@@ -861,6 +877,24 @@ async fn scan_honors_scope_and_dates_and_recovers_from_rate_limit() {
     let channels = env.get(&format!("{snap}/channels"), &admin).await;
     assert_eq!(channels.json["total"], 1);
     assert_eq!(channels.json["items"][0]["messages_sent"], 1);
+    // A configured scan window becomes the full detail-chart timeline.
+    let jan11_day = jan11_start.div_euclid(86_400_000) * 86_400_000;
+    let t1_detail = env
+        .get(&format!("{snap}/channels/detail?channel_id={T1}"), &admin)
+        .await;
+    assert_eq!(t1_detail.status, StatusCode::OK, "{}", t1_detail.body);
+    let t1_points = t1_detail.json["timeseries"].as_array().unwrap();
+    assert_eq!(t1_points.len(), 1);
+    assert_eq!(t1_points[0]["bucket_start"], jan11_day);
+    assert_eq!(t1_points[0]["count"], 5);
+    let bob_detail = env
+        .get(&format!("{snap}/members/detail?user_id={BOB}"), &admin)
+        .await;
+    assert_eq!(bob_detail.status, StatusCode::OK, "{}", bob_detail.body);
+    let bob_points = bob_detail.json["timeseries"].as_array().unwrap();
+    assert_eq!(bob_points.len(), 1);
+    assert_eq!(bob_points[0]["bucket_start"], jan11_day);
+    assert_eq!(bob_points[0]["count"], 5);
 }
 
 #[tokio::test]
@@ -1978,6 +2012,15 @@ async fn detail_endpoints_cover_members_channels_and_inventory() {
     let detail = wait_for_status(&env, &admin, &scan_id, &["completed", "failed"]).await;
     assert_eq!(detail["scan"]["status"], "completed", "{detail}");
     let snap = format!("/api/snapshots/{scan_id}");
+    let (snapshot_first, snapshot_last, snapshot_day_count) = fixture_snapshot_bounds(&detail);
+    let day_ms = 86_400_000i64;
+    let jan09 = chrono::DateTime::parse_from_rfc3339("2026-01-09T00:00:00Z")
+        .unwrap()
+        .timestamp_millis();
+    let jan10 = jan09 + day_ms;
+    let jan11 = jan10 + day_ms;
+    let jan12 = jan10 + 2 * day_ms;
+    let jan14 = jan10 + 4 * day_ms;
 
     // ---- Member detail: Alice ----
     let alice_detail = env
@@ -2002,7 +2045,23 @@ async fn detail_endpoints_cover_members_channels_and_inventory() {
     assert_eq!(alice_channels[0]["count"], 4);
     assert_eq!(alice_channels[1]["channel_id"], TH3);
     assert_eq!(alice_channels[1]["count"], 1);
-    assert_eq!(alice_detail.json["timeseries"].as_array().unwrap().len(), 2);
+    let alice_series = alice_detail.json["timeseries"].as_array().unwrap();
+    assert_eq!(
+        alice_series.len(),
+        snapshot_day_count,
+        "member detail spans the full snapshot timeline"
+    );
+    assert_eq!(alice_series[0]["bucket_start"], snapshot_first);
+    assert_eq!(alice_series.last().unwrap()["bucket_start"], snapshot_last);
+    assert_eq!(point_count(alice_series, jan09), 1);
+    assert_eq!(point_count(alice_series, jan10), 4);
+    assert_eq!(
+        alice_series
+            .iter()
+            .map(|p| p["count"].as_i64().unwrap())
+            .sum::<i64>(),
+        5
+    );
 
     // Bob: combined message emoji + reactions + stickers; timeseries per UTC day.
     let bob_detail = env
@@ -2024,9 +2083,18 @@ async fn detail_endpoints_cover_members_channels_and_inventory() {
     );
     assert_eq!(bob_top[1]["count"], 2);
     let bob_points = bob_detail.json["timeseries"].as_array().unwrap();
-    assert_eq!(bob_points.len(), 2);
-    assert_eq!(bob_points[0]["count"], 2);
-    assert_eq!(bob_points[1]["count"], 5);
+    assert_eq!(bob_points.len(), snapshot_day_count);
+    assert_eq!(bob_points[0]["bucket_start"], snapshot_first);
+    assert_eq!(bob_points.last().unwrap()["bucket_start"], snapshot_last);
+    assert_eq!(point_count(bob_points, jan10), 2);
+    assert_eq!(point_count(bob_points, jan11), 5);
+    assert_eq!(
+        bob_points
+            .iter()
+            .map(|p| p["count"].as_i64().unwrap())
+            .sum::<i64>(),
+        7
+    );
 
     // Eve is reaction-only (no messages or emoji) but still has a detail view.
     let eve_detail = env
@@ -2037,6 +2105,16 @@ async fn detail_endpoints_cover_members_channels_and_inventory() {
     assert_eq!(eve_detail.json["reaction_adds"], 1);
     assert_eq!(eve_detail.json["channels"][0]["channel_id"], T2);
     assert_eq!(eve_detail.json["top_emojis"][0]["count"], 1);
+    let eve_points = eve_detail.json["timeseries"].as_array().unwrap();
+    assert_eq!(eve_points.len(), snapshot_day_count);
+    assert_eq!(point_count(eve_points, jan12), 1);
+    assert_eq!(
+        eve_points
+            .iter()
+            .map(|p| p["count"].as_i64().unwrap())
+            .sum::<i64>(),
+        1
+    );
 
     // Member detail honors emoji source filters for emote facts but not message volume.
     let alice_unicode = env
@@ -2050,6 +2128,49 @@ async fn detail_endpoints_cover_members_channels_and_inventory() {
     assert_eq!(alice_unicode.json["messages_sent"], 2);
     assert_eq!(
         alice_unicode.json["top_emojis"].as_array().unwrap().len(),
+        2
+    );
+    let alice_unicode_points = alice_unicode.json["timeseries"].as_array().unwrap();
+    assert_eq!(alice_unicode_points.len(), snapshot_day_count);
+    assert_eq!(point_count(alice_unicode_points, jan09), 1);
+    assert_eq!(point_count(alice_unicode_points, jan10), 2);
+
+    // Active date filters narrow values but the detail chart still spans the full snapshot.
+    let alice_filtered = env
+        .get(
+            &format!(
+                "{snap}/members/detail?user_id={ALICE}&emoji_source=unicode&from={jan10}&to={}",
+                jan11 - 1
+            ),
+            &admin,
+        )
+        .await;
+    assert_eq!(
+        alice_filtered.status,
+        StatusCode::OK,
+        "{}",
+        alice_filtered.body
+    );
+    assert_eq!(alice_filtered.json["emoji_occurrences"], 2);
+    assert_eq!(alice_filtered.json["total_actions"], 2);
+    assert_eq!(alice_filtered.json["messages_sent"], 1);
+    assert_eq!(
+        alice_filtered.json["top_emojis"].as_array().unwrap().len(),
+        1
+    );
+    let alice_filtered_points = alice_filtered.json["timeseries"].as_array().unwrap();
+    assert_eq!(alice_filtered_points.len(), snapshot_day_count);
+    assert_eq!(alice_filtered_points[0]["bucket_start"], snapshot_first);
+    assert_eq!(
+        alice_filtered_points.last().unwrap()["bucket_start"],
+        snapshot_last
+    );
+    assert_eq!(point_count(alice_filtered_points, jan10), 2);
+    assert_eq!(
+        alice_filtered_points
+            .iter()
+            .map(|p| p["count"].as_i64().unwrap())
+            .sum::<i64>(),
         2
     );
 
@@ -2075,9 +2196,18 @@ async fn detail_endpoints_cover_members_channels_and_inventory() {
     assert_eq!(t1_detail.json["total_actions"], 13);
     assert_eq!(t1_detail.json["unique_members"], 4);
     let t1_points = t1_detail.json["timeseries"].as_array().unwrap();
-    assert_eq!(t1_points.len(), 2);
-    assert_eq!(t1_points[0]["count"], 8);
-    assert_eq!(t1_points[1]["count"], 5);
+    assert_eq!(t1_points.len(), snapshot_day_count);
+    assert_eq!(t1_points[0]["bucket_start"], snapshot_first);
+    assert_eq!(t1_points.last().unwrap()["bucket_start"], snapshot_last);
+    assert_eq!(point_count(t1_points, jan10), 8);
+    assert_eq!(point_count(t1_points, jan11), 5);
+    assert_eq!(
+        t1_points
+            .iter()
+            .map(|p| p["count"].as_i64().unwrap())
+            .sum::<i64>(),
+        13
+    );
     let t1_users = t1_detail.json["top_users"].as_array().unwrap();
     assert_eq!(t1_users.len(), 4);
     assert_eq!(t1_users[0]["user_id"], BOB);
@@ -2125,6 +2255,15 @@ async fn detail_endpoints_cover_members_channels_and_inventory() {
     assert_eq!(t1_unicode.json["total_actions"], 7);
     assert_eq!(t1_unicode.json["messages_sent"], 2);
     assert_eq!(t1_unicode.json["top_emojis"].as_array().unwrap().len(), 1);
+    let t1_unicode_points = t1_unicode.json["timeseries"].as_array().unwrap();
+    assert_eq!(t1_unicode_points.len(), snapshot_day_count);
+    assert_eq!(
+        t1_unicode_points
+            .iter()
+            .map(|p| p["count"].as_i64().unwrap())
+            .sum::<i64>(),
+        7
+    );
 
     let missing_channel = env.get(&format!("{snap}/channels/detail"), &admin).await;
     assert_eq!(missing_channel.status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -2152,13 +2291,22 @@ async fn detail_endpoints_cover_members_channels_and_inventory() {
     assert_eq!(pepe_detail.json["messages"], 3);
     assert_eq!(pepe_detail.json["unique_users"], 3);
     let pepe_points = pepe_detail.json["timeseries"].as_array().unwrap();
-    assert_eq!(pepe_points.len(), 5);
+    assert_eq!(
+        pepe_points.len(),
+        snapshot_day_count,
+        "inventory detail spans the full snapshot timeline"
+    );
+    assert_eq!(pepe_points[0]["bucket_start"], snapshot_first);
+    assert_eq!(pepe_points.last().unwrap()["bucket_start"], snapshot_last);
+    assert_eq!(point_count(pepe_points, jan10), 2);
+    assert_eq!(point_count(pepe_points, jan11), 1);
+    assert_eq!(point_count(pepe_points, jan14), 1);
     assert_eq!(
         pepe_points
             .iter()
             .map(|p| p["count"].as_i64().unwrap())
-            .collect::<Vec<_>>(),
-        vec![2, 1, 0, 0, 1]
+            .sum::<i64>(),
+        4
     );
     let pepe_users = pepe_detail.json["top_users"].as_array().unwrap();
     assert_eq!(pepe_users[0]["user_id"], BOB);
@@ -2182,6 +2330,15 @@ async fn detail_endpoints_cover_members_channels_and_inventory() {
     assert_eq!(pepe_unicode.json["message_occurrences"], 3);
     assert_eq!(pepe_unicode.json["reaction_adds"], 1);
     assert_eq!(pepe_unicode.json["total_uses"], 4);
+    let pepe_unicode_points = pepe_unicode.json["timeseries"].as_array().unwrap();
+    assert_eq!(pepe_unicode_points.len(), snapshot_day_count);
+    assert_eq!(
+        pepe_unicode_points
+            .iter()
+            .map(|p| p["count"].as_i64().unwrap())
+            .sum::<i64>(),
+        4
+    );
 
     let unused_emoji = env
         .get(
@@ -2195,11 +2352,21 @@ async fn detail_endpoints_cover_members_channels_and_inventory() {
     assert_eq!(unused_emoji.json["total_uses"], 0);
     assert_eq!(unused_emoji.json["messages"], 0);
     assert_eq!(unused_emoji.json["unique_users"], 0);
+    let unused_emoji_points = unused_emoji.json["timeseries"].as_array().unwrap();
+    assert_eq!(
+        unused_emoji_points.len(),
+        snapshot_day_count,
+        "unused inventory assets still chart the full zero timeline"
+    );
+    assert_eq!(unused_emoji_points[0]["bucket_start"], snapshot_first);
+    assert_eq!(
+        unused_emoji_points.last().unwrap()["bucket_start"],
+        snapshot_last
+    );
     assert!(
-        unused_emoji.json["timeseries"]
-            .as_array()
-            .unwrap()
-            .is_empty()
+        unused_emoji_points
+            .iter()
+            .all(|p| p["count"].as_i64() == Some(0))
     );
     assert!(
         unused_emoji.json["top_users"]
@@ -2249,6 +2416,21 @@ async fn detail_endpoints_cover_members_channels_and_inventory() {
     );
     assert_eq!(guild_sticker_detail.json["top_users"][0]["user_id"], BOB);
     assert_eq!(guild_sticker_detail.json["channels"][0]["channel_id"], T1);
+    let guild_sticker_points = guild_sticker_detail.json["timeseries"].as_array().unwrap();
+    assert_eq!(guild_sticker_points.len(), snapshot_day_count);
+    assert_eq!(guild_sticker_points[0]["bucket_start"], snapshot_first);
+    assert_eq!(
+        guild_sticker_points.last().unwrap()["bucket_start"],
+        snapshot_last
+    );
+    assert_eq!(point_count(guild_sticker_points, jan11), 1);
+    assert_eq!(
+        guild_sticker_points
+            .iter()
+            .map(|p| p["count"].as_i64().unwrap())
+            .sum::<i64>(),
+        1
+    );
 
     let all_scope_sticker = env
         .get(
@@ -2274,11 +2456,17 @@ async fn detail_endpoints_cover_members_channels_and_inventory() {
         unused_sticker.body
     );
     assert_eq!(unused_sticker.json["count"], 0);
+    let unused_sticker_points = unused_sticker.json["timeseries"].as_array().unwrap();
+    assert_eq!(unused_sticker_points.len(), snapshot_day_count);
+    assert_eq!(unused_sticker_points[0]["bucket_start"], snapshot_first);
+    assert_eq!(
+        unused_sticker_points.last().unwrap()["bucket_start"],
+        snapshot_last
+    );
     assert!(
-        unused_sticker.json["timeseries"]
-            .as_array()
-            .unwrap()
-            .is_empty()
+        unused_sticker_points
+            .iter()
+            .all(|p| p["count"].as_i64() == Some(0))
     );
     let other_sticker = env
         .get(
@@ -2291,6 +2479,31 @@ async fn detail_endpoints_cover_members_channels_and_inventory() {
         .get(&format!("{snap}/inventory/stickers/detail"), &admin)
         .await;
     assert_eq!(missing_sticker.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+fn utc_day_ms(ms: i64) -> i64 {
+    ms.div_euclid(86_400_000) * 86_400_000
+}
+
+/// Fixture scans with default options include MSG_OLD (2025-12-01) through the scan cutoff.
+fn fixture_snapshot_bounds(scan_detail: &Value) -> (i64, i64, usize) {
+    let first = chrono::DateTime::parse_from_rfc3339("2025-12-01T00:00:00Z")
+        .unwrap()
+        .timestamp_millis();
+    let cutoff_at = scan_detail["scan"]["cutoff_at"]
+        .as_i64()
+        .expect("scan cutoff_at");
+    let last = utc_day_ms(cutoff_at);
+    let count = ((last - first) / 86_400_000 + 1) as usize;
+    (first, last, count)
+}
+
+fn point_count(points: &[Value], bucket: i64) -> i64 {
+    points
+        .iter()
+        .find(|p| p["bucket_start"].as_i64() == Some(bucket))
+        .map(|p| p["count"].as_i64().unwrap())
+        .unwrap_or_else(|| panic!("missing bucket {bucket}"))
 }
 
 async fn messages_sent_for_source(env: &TestEnv, snap: &str, source: &str, admin: &Session) -> i64 {
