@@ -256,7 +256,7 @@ export function GuildHomePage() {
             <p className="dea-page-desc">
               {isAdmin
                 ? "Administrator access. Start a new scan, follow active work, and review every completed snapshot."
-                : "Read-only access. Browse completed snapshots for this server. Scans and configuration are managed by administrators."}
+                : "Read-only access. Browse completed snapshots for this server that include your captured activity. Scans and configuration are managed by administrators."}
             </p>
             <p className="dea-guild-id">ID {guild.id}</p>
           </div>
@@ -325,7 +325,7 @@ export function GuildHomePage() {
             description={
               isAdmin
                 ? "Once a scan finishes, its read-only snapshot appears here with a dashboard for emoji, reactions, stickers, members and channels."
-                : "A server administrator needs to run a scan first. Completed snapshots will show up here when they're available."
+                : "Read-only members only see completed snapshots that include their own captured messages or reactions. A server administrator needs to run a scan that includes your activity."
             }
             action={
               isAdmin ? (

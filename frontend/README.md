@@ -28,10 +28,10 @@ Run everything from `frontend/` with pnpm:
 | --- | --- | --- |
 | `/login?error=…` | Sign-in screen with friendly OAuth error messages (the query string is stripped after capture) | Unauthenticated |
 | `/` | Guild picker: accessible servers with role, completed snapshot count, latest snapshot and active scan links | Any signed-in user |
-| `/guilds/:guildId` | Server home: completed snapshots for everyone; on top, admins get **START NEW SCAN**, an active-scan banner and the full scan history with cancel / resume / delete (confirm dialogs) and snapshot links | Admin (full) / member (read-only snapshots, no scan UI) |
+| `/guilds/:guildId` | Server home: admins get completed snapshots, **START NEW SCAN**, an active-scan banner and the full scan history with cancel / resume / delete (confirm dialogs) and snapshot links; members see only completed snapshots that include their captured activity | Admin (full) / member (filtered read-only snapshots, no scan UI) |
 | `/guilds/:guildId/scan/new` | Scan configuration: channel multi-select grouped by category (default all, select all / clear, forum & media flagged thread-only), optional local date window, include-threads switch, inventory counts, warnings, prerequisites alert, 409 conflict handling | Admin only (viewers get **ACCESS DENIED**) |
 | `/scans/:scanId` | Live scan progress: polls every 1 s while queued/running, progress bar, stat tiles, per-channel table, warnings, scan metadata, cancel (confirm) / resume / delete (confirm) / open snapshot dashboard | Admin only (viewers get **ACCESS DENIED**) |
-| `/snapshots/:snapshotId` | Snapshot dashboard: header with snapshot selector, global filter bar and eight tabs — Overview, My Stats, Message Emojis, Reactions, Stickers, Members, Channels, Inventory. Unknown, incomplete or inaccessible snapshots show a friendly 404 view | Admin or current member of the snapshot's guild (enforced by the backend) |
+| `/snapshots/:snapshotId` | Snapshot dashboard: header with snapshot selector, global filter bar and eight tabs — Overview, My Stats, Message Emojis, Reactions, Stickers, Members, Channels, Inventory. Snapshot selector only lists snapshots visible to the signed-in user. Unknown, incomplete or inaccessible snapshots (including unrelated snapshots and snapshots of servers the viewer has left) show a friendly 404 view | Admin, or current member of the snapshot's guild when the snapshot includes their captured data (enforced by the backend) |
 | `*` | Not-found page | Any signed-in user |
 
 While unauthenticated, **every** route renders the login screen (with the
@@ -128,6 +128,13 @@ variables required; change `API_BASE` in `src/lib/api.ts` if needed).
 `pnpm dev` proxies `/api` to `http://127.0.0.1:3000` with `changeOrigin: false`
 so the backend sees the browser's `Host` for OAuth/cookies.
 
+- **Authorization visibility**: UI checks are UX only; the backend enforces
+  access. Viewers only receive completed snapshots for guilds they are currently
+  in (`/api/snapshots` filtered and `/api/guilds` snapshot counts / latest links
+  filtered) where their account appears in the snapshot's captured users
+  (`scan_users`). Direct access to unrelated, left-guild, incomplete or
+  non-member snapshots returns `404`. All mutation controls are admin-only and
+  every mutating endpoint is admin + CSRF protected server-side.
 - **Session**: HttpOnly `eva_session` cookie; every request uses
   `credentials: "include"`. `GET /api/auth/me` is called on load. A 200 sets the
   user/admin state and the in-memory CSRF token; 401 shows the login screen; any

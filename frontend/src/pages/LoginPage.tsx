@@ -53,8 +53,9 @@ export function LoginPage() {
           </h1>
           <p className="dea-login-desc">
             Use your Discord account to explore emoji, reaction and sticker usage from completed
-            server scans. Members get read-only analytics for their servers; administrators can also
-            configure and run scans.
+            server scans. Members get read-only analytics for snapshots of servers they are
+            currently in that include their captured messages or reactions; administrators can
+            also configure and run scans.
           </p>
 
           {loginError ? (
@@ -83,8 +84,8 @@ export function LoginPage() {
 
           <ul className="dea-login-points">
             <li>
-              <strong>Read-only (members)</strong> — view completed snapshots for servers you belong
-              to.
+              <strong>Read-only (members)</strong> — view completed snapshots of servers you are
+              currently in that include your captured messages or reactions.
             </li>
             <li>
               <strong>Administrators</strong> — start scans, choose channels and date ranges, and

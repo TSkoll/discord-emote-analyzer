@@ -88,7 +88,7 @@ export function GuildsPage() {
           <p className="dea-page-desc">
             {isAdmin
               ? "Administrator access. Open a server to start a new scan or review its completed snapshots and scan history."
-              : "Read-only access. Open a server to explore its completed emote and sticker snapshots."}
+              : "Read-only access. Open a server to explore completed emote and sticker snapshots that include your captured activity."}
           </p>
         </div>
       </section>
@@ -107,7 +107,7 @@ export function GuildsPage() {
           description={
             isAdmin
               ? "The analyzer bot isn't installed in any Discord server this account can manage. Install the bot in a server, then reload this page."
-              : "Your Discord account isn't a member of a server with the analyzer bot and no completed snapshots are available to you yet. Ask a server administrator to install the bot or share access, then sign in again."
+              : "Your Discord account isn't a current member of a server with the analyzer bot, or no completed snapshots include your captured activity yet. Ask a server administrator to install the bot or run a scan, then sign in again."
           }
         />
       ) : (
