@@ -216,6 +216,10 @@ async fn setup_fixture() -> TestEnv {
     mock.set_user_guilds("admin-1", &[GUILD]);
     mock.add_oauth_user(&human_user("member-1", "Member One"));
     mock.set_user_guilds("member-1", &[GUILD]);
+    mock.add_oauth_user(&human_user(ALICE, "Alice"));
+    mock.set_user_guilds(ALICE, &[GUILD]);
+    mock.add_oauth_user(&human_user(EVE, "Eve"));
+    mock.set_user_guilds(EVE, &[GUILD]);
 
     env
 }
@@ -786,8 +790,30 @@ async fn admin_scan_end_to_end_with_full_analytics() {
     assert_eq!(sticker_detail.json["top_users"][0]["user_id"], BOB);
     assert_eq!(sticker_detail.json["channels"][0]["channel_id"], T1);
 
-    // ---- Viewer access to the completed scan ----
-    let viewer = env.login_user("member-1").await;
+    // ---- Viewer access ----
+    // member-1 is a current guild member but has no captured data in this snapshot, so the
+    // snapshot is hidden from them (404 and absent from the list).
+    let non_participant = env.login_user("member-1").await;
+    let hidden_snaps = env.get("/api/snapshots", &non_participant).await;
+    assert_eq!(hidden_snaps.status, StatusCode::OK);
+    assert!(
+        hidden_snaps.json["snapshots"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let non_participant_summary = env.get(&format!("{snap}/summary"), &non_participant).await;
+    assert_eq!(non_participant_summary.status, StatusCode::NOT_FOUND);
+    let non_participant_guilds = env.get("/api/guilds", &non_participant).await;
+    assert_eq!(non_participant_guilds.status, StatusCode::OK);
+    let guild_items = non_participant_guilds.json["guilds"].as_array().unwrap();
+    assert_eq!(guild_items.len(), 1);
+    assert_eq!(guild_items[0]["snapshot_count"], 0);
+    assert!(guild_items[0]["latest_snapshot_id"].is_null());
+
+    // Alice is a current guild member and appears in the scan's captured users, so she can
+    // read the completed snapshot read-only but cannot access admin scan endpoints.
+    let viewer = env.login_user(ALICE).await;
     let snapshots = env.get("/api/snapshots", &viewer).await;
     assert_eq!(snapshots.status, StatusCode::OK);
     let snaps = snapshots.json["snapshots"].as_array().unwrap();
@@ -796,8 +822,29 @@ async fn admin_scan_end_to_end_with_full_analytics() {
     let viewer_summary = env.get(&format!("{snap}/summary"), &viewer).await;
     assert_eq!(viewer_summary.status, StatusCode::OK);
     assert_eq!(viewer_summary.json["totals"]["total_actions"], 18);
+    let viewer_guilds = env.get("/api/guilds", &viewer).await;
+    let viewer_guild = &viewer_guilds.json["guilds"][0];
+    assert_eq!(viewer_guild["snapshot_count"], 1);
+    assert_eq!(viewer_guild["latest_snapshot_id"], scan_id);
     assert_eq!(
         env.get(&format!("/api/scans/{scan_id}"), &viewer)
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+    // Eve has no authored messages or emoji but reacted to a captured message, so the
+    // snapshot also contains data related to her and is readable read-only.
+    let reaction_only = env.login_user(EVE).await;
+    let eve_snaps = env.get("/api/snapshots", &reaction_only).await;
+    assert_eq!(eve_snaps.json["snapshots"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        env.get(&format!("{snap}/summary"), &reaction_only)
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        env.get(&format!("/api/scans/{scan_id}"), &reaction_only)
             .await
             .status,
         StatusCode::FORBIDDEN
@@ -1073,15 +1120,19 @@ async fn concurrent_scans_conflict_and_cancel_resume_delete_work() {
     assert_eq!(summary.json["totals"]["sticker_sends"], 2);
     assert_eq!(summary.json["totals"]["unique_members"], 5);
 
-    // Viewers now see the completed snapshot.
+    // A viewer without captured data in the resumed snapshot still cannot see it.
     let viewer_snaps = env.get("/api/snapshots", &viewer).await;
-    assert_eq!(viewer_snaps.json["snapshots"].as_array().unwrap().len(), 1);
-    assert_eq!(viewer_snaps.json["snapshots"][0]["id"], scan_id);
+    assert!(
+        viewer_snaps.json["snapshots"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(
         env.get(&format!("/api/snapshots/{scan_id}/summary"), &viewer)
             .await
             .status,
-        StatusCode::OK
+        StatusCode::NOT_FOUND
     );
 
     // A new scan can start once the first finished; active scans cannot be deleted.
@@ -2485,8 +2536,6 @@ async fn detail_endpoints_cover_members_channels_and_inventory() {
 async fn my_stats_report_viewer_activity_rank_and_empty_state() {
     let env = setup_fixture().await;
     let admin = env.login_user("admin-1").await;
-    env.mock.add_oauth_user(&human_user(ALICE, "Alice"));
-    env.mock.set_user_guilds(ALICE, &[GUILD]);
     let created = env
         .post_admin(&format!("/api/guilds/{GUILD}/scans"), json!({}), &admin)
         .await;

@@ -157,17 +157,34 @@ async fn list_guilds(
         sqlx::query_as::<_, GuildListRow>(
             r#"
             SELECT g.id, g.name, g.icon,
-                (SELECT COUNT(*) FROM scans s WHERE s.guild_id = g.id AND s.status = 'completed') AS snapshot_count,
+                (SELECT COUNT(*) FROM scans s WHERE s.guild_id = g.id AND s.status = 'completed'
+                    AND EXISTS (
+                        SELECT 1 FROM scan_users su
+                        WHERE su.scan_id = s.id AND su.user_id = ?
+                    )) AS snapshot_count,
                 (SELECT s.id FROM scans s WHERE s.guild_id = g.id AND s.status = 'completed'
-                    ORDER BY COALESCE(s.finished_at, s.created_at) DESC, s.created_at DESC LIMIT 1) AS latest_snapshot_id,
+                    AND EXISTS (
+                        SELECT 1 FROM scan_users su
+                        WHERE su.scan_id = s.id AND su.user_id = ?
+                    )
+                    ORDER BY COALESCE(s.finished_at, s.created_at) DESC, s.created_at DESC, s.id DESC LIMIT 1) AS latest_snapshot_id,
                 NULL AS active_scan_id
             FROM guilds g
             JOIN user_guild_memberships m ON m.guild_id = g.id AND m.user_id = ?
             WHERE g.bot_installed = 1
-               OR EXISTS (SELECT 1 FROM scans s WHERE s.guild_id = g.id AND s.status = 'completed')
+               OR EXISTS (
+                   SELECT 1 FROM scans s2 WHERE s2.guild_id = g.id AND s2.status = 'completed'
+                     AND EXISTS (
+                         SELECT 1 FROM scan_users su2
+                         WHERE su2.scan_id = s2.id AND su2.user_id = ?
+                     )
+               )
             ORDER BY g.name COLLATE NOCASE, g.id
             "#,
         )
+        .bind(&auth.user.id)
+        .bind(&auth.user.id)
+        .bind(&auth.user.id)
         .bind(&auth.user.id)
         .fetch_all(&state.db)
         .await?

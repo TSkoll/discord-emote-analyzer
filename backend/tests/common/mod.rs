@@ -1163,3 +1163,18 @@ pub async fn seed_snapshot(
     .await
     .unwrap();
 }
+
+/// Mark a user as having captured data in a seeded snapshot (`scan_users` row), which is
+/// what grants a non-admin viewer access to that snapshot when they are a current guild member.
+pub async fn seed_snapshot_user(env: &TestEnv, scan_id: &str, user_id: &str, username: &str) {
+    sqlx::query(
+        "INSERT OR IGNORE INTO scan_users (scan_id, user_id, username, global_name, avatar, is_bot, is_webhook) VALUES (?, ?, ?, ?, NULL, 0, 0)",
+    )
+    .bind(scan_id)
+    .bind(user_id)
+    .bind(username)
+    .bind(username)
+    .execute(&env.state.db)
+    .await
+    .unwrap();
+}

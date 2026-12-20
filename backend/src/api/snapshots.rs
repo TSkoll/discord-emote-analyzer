@@ -87,9 +87,14 @@ async fn list_snapshots(
             SELECT s.* FROM scans s
             JOIN user_guild_memberships m ON m.guild_id = s.guild_id AND m.user_id = ?
             WHERE s.status = 'completed'
+              AND EXISTS (
+                  SELECT 1 FROM scan_users su
+                  WHERE su.scan_id = s.id AND su.user_id = ?
+              )
             ORDER BY COALESCE(s.finished_at, s.created_at) DESC, s.created_at DESC, s.id DESC
             "#,
         )
+        .bind(&auth.user.id)
         .bind(&auth.user.id)
         .fetch_all(&state.db)
         .await?
@@ -99,9 +104,11 @@ async fn list_snapshots(
     }))
 }
 
-/// Completed snapshots are readable by allowlisted admins and by current members of the
-/// snapshot's guild. Incomplete scans and non-member access are deliberately reported as
-/// not found so snapshot IDs cannot be enumerated.
+/// Completed snapshots are readable by allowlisted admins, and by viewers who are current
+/// members of the snapshot's guild *and* appear in the snapshot's captured users (for example,
+/// as an author of an included message or a reaction reactor). Incomplete scans, non-member
+/// reads, and snapshots without data related to the viewer are all reported as not found so
+/// snapshot IDs and unrelated servers cannot be enumerated.
 async fn accessible_completed_snapshot(
     state: &AppState,
     auth: &AuthUser,
@@ -124,6 +131,15 @@ async fn accessible_completed_snapshot(
     .fetch_optional(&state.db)
     .await?;
     if is_member.is_none() {
+        return Err(AppError::NotFound("Snapshot not found.".to_string()));
+    }
+    let has_snapshot_data: Option<i64> =
+        sqlx::query_scalar("SELECT 1 FROM scan_users WHERE scan_id = ? AND user_id = ? LIMIT 1")
+            .bind(&scan.id)
+            .bind(&auth.user.id)
+            .fetch_optional(&state.db)
+            .await?;
+    if has_snapshot_data.is_none() {
         return Err(AppError::NotFound("Snapshot not found.".to_string()));
     }
     Ok(scan)

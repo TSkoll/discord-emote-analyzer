@@ -35,7 +35,12 @@ async fn health() -> &'static str {
 /// Build the complete Axum application: `/api/*` routes, optional SPA static serving, and
 /// defensive security headers.
 pub fn build_app(state: AppState, frontend_dir: Option<PathBuf>) -> Router {
-    let api = api::api_router().with_state(state);
+    let api = api::api_router()
+        .with_state(state)
+        .layer(SetResponseHeaderLayer::if_not_present(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-store"),
+        ));
 
     let mut app = Router::new()
         .route("/api/health", get(health))

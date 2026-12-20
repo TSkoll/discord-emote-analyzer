@@ -57,9 +57,27 @@ impl AuthUser {
                 "Invalid or missing CSRF token.".to_string(),
             ));
         }
-        if let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
-            let expected = state.config.app_origin();
-            if expected.as_deref() != Some(origin) {
+        let expected_origin = state.config.app_origin();
+        if let Some(origin) = headers.get(header::ORIGIN) {
+            let Ok(origin) = origin.to_str() else {
+                return Err(AppError::Forbidden(
+                    "Request origin is not allowed.".to_string(),
+                ));
+            };
+            if expected_origin.as_deref() != Some(origin) {
+                return Err(AppError::Forbidden(
+                    "Request origin is not allowed.".to_string(),
+                ));
+            }
+        } else if let Some(referer) = headers.get(header::REFERER) {
+            // Fallback for clients that omit Origin: validate the Referer origin when present.
+            let referer_origin = referer
+                .to_str()
+                .ok()
+                .and_then(|raw| url::Url::parse(raw).ok())
+                .map(|url| url.origin().ascii_serialization());
+            if expected_origin.is_none() || referer_origin.as_deref() != expected_origin.as_deref()
+            {
                 return Err(AppError::Forbidden(
                     "Request origin is not allowed.".to_string(),
                 ));

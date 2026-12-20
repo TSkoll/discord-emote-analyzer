@@ -6,14 +6,14 @@ All routes are served under `/api`. JSON errors use:
 { "error": { "code": "forbidden", "message": "Admin access is required for this action." } }
 ```
 
-Authentication uses an opaque `eva_session` cookie (HttpOnly, SameSite=Lax, Secure when served over HTTPS). Mutating routes (`POST`, `DELETE`) require an `x-csrf-token` header matching the `csrf_token` returned by `GET /api/auth/me`. When an `Origin` header is present it must match `APP_BASE_URL`.
+All `/api` routes except the OAuth sign-in endpoints and `/api/health` require a valid session. Mutating routes (`POST`, `DELETE`) require an admin session plus an `x-csrf-token` header matching the `csrf_token` returned by `GET /api/auth/me` (self-logout requires only the CSRF token and the session). When an `Origin` header is present it must match `APP_BASE_URL`; if `Origin` is absent but `Referer` is present, the Referer's origin is validated instead. API responses are sent with `Cache-Control: no-store`.
 
 ## Access model
 
 - **Allowlisted admin** — Discord user ID listed in `ADMIN_USER_IDS`. Can manage scans for every guild the bot is installed in and read every completed snapshot. Does not need to be a guild member.
-- **Viewer** — any other authenticated user who is a current member of a guild (verified from the Discord `guilds` OAuth scope and refreshed periodically). Can read **completed** snapshots of that guild only.
+- **Viewer** — any other authenticated user who is a current member of a guild (verified from the Discord `guilds` OAuth scope and refreshed periodically). Can read **completed** snapshots of that guild only when the snapshot contains captured data related to them (they appear in the snapshot's captured users, having authored an included message or reacted to an included message). Snapshot lists, guild snapshot counts and latest-snapshot links are filtered to those snapshots only.
 - Discord server-owner or Administrator permissions do not grant app admin access unless the user ID is allowlisted.
-- Incomplete scans and admin routes are never exposed to viewers. Non-member snapshot reads return `404`.
+- Incomplete scans, non-member reads, and snapshots without data related to the viewer are never exposed to viewers, and admin routes and every resource-mutating endpoint require an allowlisted admin. Unauthorized snapshot reads return `404` so unrelated snapshots cannot be enumerated.
 
 ## Authentication
 
@@ -30,7 +30,7 @@ OAuth errors redirected to `/login?error=...`: `server_config`, `access_denied`,
 
 | Method & path | Access | Description |
 |---|---|---|
-| `GET /api/guilds` | Authenticated | `{ guilds: [{ id, name, icon, role: "admin" \| "viewer", snapshot_count, latest_snapshot_id, active_scan_id }] }`. |
+| `GET /api/guilds` | Authenticated | `{ guilds: [{ id, name, icon, role: "admin" \| "viewer", snapshot_count, latest_snapshot_id, active_scan_id }] }`. Admins see all bot-installed guilds with all completed snapshots; viewers see only current memberships, and their `snapshot_count` / `latest_snapshot_id` include only completed snapshots containing their captured data. |
 | `GET /api/guilds/{guildId}/scan-setup` | Admin | Preflight: guild, accessible message-bearing channels, inventory counts and warnings. |
 
 ## Scans (admin only)
@@ -85,7 +85,7 @@ OAuth errors redirected to `/login?error=...`: `server_config`, `access_denied`,
 
 ## Snapshots (read-only)
 
-Snapshots are **completed** scans. Admins and current guild members can read them; all other users receive `404`.
+Snapshots are **completed** scans. Admins can read every completed snapshot. Non-admin users can read a snapshot only when they are a current member of its guild and the snapshot contains captured data related to them (`scan_users` includes their Discord user ID from an included message they sent or a reaction they gave); all other users and snapshots without their data receive `404`.
 
 - `GET /api/snapshots` → `{ snapshots: SnapshotListItem[] }`
 - `GET /api/snapshots/{id}/summary` → snapshot metadata, coverage, available filters, totals

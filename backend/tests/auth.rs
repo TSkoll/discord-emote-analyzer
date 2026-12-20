@@ -65,6 +65,14 @@ async fn unauthenticated_requests_are_rejected() {
         .await;
     assert_eq!(logout.status, StatusCode::UNAUTHORIZED);
 
+    let me_anon = env.get_anon("/api/auth/me").await;
+    assert_eq!(me_anon.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        me_anon.header("cache-control"),
+        Some("no-store"),
+        "API responses must not be cached"
+    );
+
     let unknown = env.get_anon("/api/does-not-exist").await;
     assert_eq!(unknown.status, StatusCode::NOT_FOUND);
     assert_eq!(unknown.json["error"]["code"], "not_found");
@@ -289,6 +297,30 @@ async fn csrf_and_origin_are_required_for_admin_mutations() {
         .await;
     assert_eq!(logout_no_csrf.status, StatusCode::FORBIDDEN);
 
+    // Without an Origin header, a cross-origin Referer is still rejected.
+    {
+        use axum::body::Body;
+        use axum::http::Request;
+        use tower::ServiceExt;
+        let wrong_referer = env
+            .app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri(format!("/api/guilds/{GUILD_A}/scans"))
+                    .header("cookie", &admin.cookie)
+                    .header("x-csrf-token", &admin.csrf)
+                    .header("referer", "http://evil.example/attack")
+                    .header("content-type", "application/json")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(wrong_referer.status(), StatusCode::FORBIDDEN);
+    }
+
     // No scan rows were created by the rejected requests.
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM scans")
         .fetch_one(&env.state.db)
@@ -309,6 +341,18 @@ async fn viewers_have_read_only_access_to_completed_snapshots_of_their_guilds() 
         "completed",
     )
     .await;
+    seed_snapshot_user(&env, "snap-a", "member-a", "Member A").await;
+    // Another completed snapshot in the same guild without member-a's data: hidden from
+    // member-a (and not counted in their guild card) but visible to admins.
+    seed_snapshot(
+        &env,
+        "snap-a-hidden",
+        GUILD_A,
+        "Alpha Server",
+        "admin-1",
+        "completed",
+    )
+    .await;
     seed_snapshot(
         &env,
         "snap-b",
@@ -318,6 +362,7 @@ async fn viewers_have_read_only_access_to_completed_snapshots_of_their_guilds() 
         "completed",
     )
     .await;
+    seed_snapshot_user(&env, "snap-b", "member-b", "Member B").await;
     seed_snapshot(
         &env,
         "snap-a-live",
@@ -360,8 +405,10 @@ async fn viewers_have_read_only_access_to_completed_snapshots_of_their_guilds() 
     assert_eq!(emojis.status, StatusCode::OK, "{}", emojis.body);
     assert_eq!(emojis.json["items"].as_array().unwrap().len(), 0);
 
-    // Other guild, non-existent, and incomplete snapshots are indistinguishable from missing.
+    // Same guild, non-existent, incomplete, and no-personal-data snapshots are indistinguishable.
     for uri in [
+        "/api/snapshots/snap-a-hidden/summary",
+        "/api/snapshots/snap-a-hidden/me",
         "/api/snapshots/snap-b/summary",
         "/api/snapshots/snap-a-live/summary",
         "/api/snapshots/does-not-exist/summary",
@@ -458,13 +505,13 @@ async fn viewers_have_read_only_access_to_completed_snapshots_of_their_guilds() 
         StatusCode::NOT_FOUND
     );
 
-    // Admins can inspect completed snapshots and manage/list all scans (including incomplete).
+    // Admins can inspect every completed snapshot and manage/list all scans (including incomplete).
     let admin = env.login_user("admin-1").await;
     let admin_snaps = env.get("/api/snapshots", &admin).await;
-    assert_eq!(admin_snaps.json["snapshots"].as_array().unwrap().len(), 2);
+    assert_eq!(admin_snaps.json["snapshots"].as_array().unwrap().len(), 3);
     let admin_scans = env.get("/api/scans", &admin).await;
     assert_eq!(admin_scans.status, StatusCode::OK);
-    assert_eq!(admin_scans.json["scans"].as_array().unwrap().len(), 3);
+    assert_eq!(admin_scans.json["scans"].as_array().unwrap().len(), 4);
     assert_eq!(
         env.get("/api/scans/snap-a-live", &admin).await.status,
         StatusCode::OK
@@ -502,6 +549,7 @@ async fn memberships_refresh_tokens_refresh_and_access_is_revoked_after_leaving(
         "completed",
     )
     .await;
+    seed_snapshot_user(&env, "snap-a", "member-a", "Member A").await;
 
     let member = env.login_user("member-a").await;
     assert_eq!(
