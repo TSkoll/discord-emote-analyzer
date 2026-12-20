@@ -31,7 +31,7 @@ Run everything from `frontend/` with pnpm:
 | `/guilds/:guildId` | Server home: completed snapshots for everyone; on top, admins get **START NEW SCAN**, an active-scan banner and the full scan history with cancel / resume / delete (confirm dialogs) and snapshot links | Admin (full) / member (read-only snapshots, no scan UI) |
 | `/guilds/:guildId/scan/new` | Scan configuration: channel multi-select grouped by category (default all, select all / clear, forum & media flagged thread-only), optional local date window, include-threads switch, inventory counts, warnings, prerequisites alert, 409 conflict handling | Admin only (viewers get **ACCESS DENIED**) |
 | `/scans/:scanId` | Live scan progress: polls every 1 s while queued/running, progress bar, stat tiles, per-channel table, warnings, scan metadata, cancel (confirm) / resume / delete (confirm) / open snapshot dashboard | Admin only (viewers get **ACCESS DENIED**) |
-| `/snapshots/:snapshotId` | Snapshot dashboard: header with snapshot selector, global filter bar and seven tabs — Overview, Message Emojis, Reactions, Stickers, Members, Channels, Inventory. Unknown, incomplete or inaccessible snapshots show a friendly 404 view | Admin or current member of the snapshot's guild (enforced by the backend) |
+| `/snapshots/:snapshotId` | Snapshot dashboard: header with snapshot selector, global filter bar and eight tabs — Overview, My Stats, Message Emojis, Reactions, Stickers, Members, Channels, Inventory. Unknown, incomplete or inaccessible snapshots show a friendly 404 view | Admin or current member of the snapshot's guild (enforced by the backend) |
 | `*` | Not-found page | Any signed-in user |
 
 While unauthenticated, **every** route renders the login screen (with the
@@ -55,6 +55,17 @@ every permission and returns 401/403/404 as appropriate.
   search/sort/pagination/date/channel/author/reaction changes refetch with the
   current filters. Filters reset when switching snapshots; the active tab is
   kept in `?tab=` (e.g. `?tab=reactions`).
+- **My Stats**: personal tab for the signed-in Discord account queried via
+  `GET /snapshots/{id}/me` with the active filters. Hero shows the account
+  avatar/name/ID with **RANK #n OF m** and **CAPTURED IN SNAPSHOT** (or **NOT
+  CAPTURED IN SNAPSHOT**) badges; eight KPI tiles show my total emotes and
+  snapshot share, messages sent and snapshot share, emotes per message, emoji
+  occurrences, normal/super reactions, stickers, rank among active members, and
+  active UTC days. `MY DAILY ACTIVITY` is an `EvaLineChart` of messages sent and
+  total emotes across the full snapshot window, followed by top emojis and top
+  channels tables. Viewers with no activity in scope, including admins not
+  captured in the scan, get an explanatory notice, zero tiles, a full-window
+  flat-zero chart, and empty breakdown hints.
 - **Overview**: 8 KPI stat tiles (**Total emotes**, **Messages sent**,
   **Emotes / message**, message emoji, reaction adds, sticker sends, unique
   emoji/stickers and active members), a stacked `EvaAreaChart` timeseries plus a
@@ -199,6 +210,7 @@ frontend/
          ├─ DashboardPage.tsx  # summary query, header, snapshot selector, EVA Tabs + TabGate
          ├─ FiltersBar.tsx     # date inputs, channel popover, scope/reaction segments, chips
          ├─ OverviewTab.tsx    # KPIs, stacked area + messages-vs-emotes line charts, coverage, top-5 leaderboards
+         ├─ MyStatsTab.tsx     # signed-in viewer's personal stats, rank, shares, activity chart and breakdowns
          ├─ EmojiTabs.tsx      # Message Emojis + Reactions tables and detail dialog
          ├─ StickersTab.tsx    # sticker leaderboard and detail dialog
          ├─ MembersTab.tsx     # member leaderboard, sorting and detail dialog
@@ -259,7 +271,7 @@ pnpm dlx shadcn@latest add https://www.ff.bio/r/eva-all.json -y
   (`toApiFilters`/`filtersKey`/active counts), UTC bucket labels, Discord asset
   URLs (including snowflake default-avatar index), column sort defaults/toggles
   and comparisons, and API fetch behaviour (credentials, query strings including
-  `sort_dir` and member/channel/inventory detail URLs, CSRF headers and lazy
+  `sort_dir` and member/channel/inventory detail URLs plus the `/me` personal-stats URL, CSRF headers and lazy
   token fetch, 204, typed errors, 401 handler, network failures).
 - `pnpm build` — passes; Vite reports a >500 kB main chunk warning (single
   bundle with `@ui-sdk/*`; no route-level code splitting yet).
@@ -269,7 +281,7 @@ pnpm dlx shadcn@latest add https://www.ff.bio/r/eva-all.json -y
   covering: login/theme persistence, admin & viewer flows, scan config
   validation / 409 conflict / date conversion / payload, live scan polling to
   completion, cancel/resume/delete with dialogs, snapshot switching, filter
-  popover/search/chips/reset, invalid date blocking, all seven dashboard tabs,
+  popover/search/chips/reset, invalid date blocking, all dashboard tabs,
   leaderboard search and detail dialogs, inventory unused toggle, viewer access
   denials and not-found views, logout, login `?error=` handling, 401 on a later
   request, and mobile 390 px layouts (no unclipped page overflow) in Original,
@@ -291,7 +303,12 @@ pnpm dlx shadcn@latest add https://www.ff.bio/r/eva-all.json -y
   for unused assets, source-independent counts under an emoji source filter), Modern/Mono
   dialog theming, and mobile dialog fit at 390 px. Detail charts were also
   verified to span the full snapshot timeline (including trailing/leading zeros
-  and flat-zero charts for unused inventory assets).
+  and flat-zero charts for unused inventory assets). The My Stats tab was
+  verified for a captured guild member (rank/share/KPI tiles, daily messages vs.
+  emotes chart spanning the snapshot window, top emojis/channels, source/date
+  filter updates and invalid-date gating), an uncaptured admin (notice, zero
+  tiles, flat-zero chart, empty breakdowns), Modern/Mono theming, and 390 px
+  mobile layout without page overflow or console errors.
 
 ## Caveats
 

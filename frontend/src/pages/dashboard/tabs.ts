@@ -1,5 +1,6 @@
 export const DASHBOARD_TABS = [
   { id: "overview", label: "OVERVIEW" },
+  { id: "my-stats", label: "MY STATS" },
   { id: "message-emojis", label: "MESSAGE EMOJIS" },
   { id: "reactions", label: "REACTIONS" },
   { id: "stickers", label: "STICKERS" },

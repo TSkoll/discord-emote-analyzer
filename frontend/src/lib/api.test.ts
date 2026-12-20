@@ -12,6 +12,7 @@ import {
   getInventoryStickerDetail,
   getMe,
   getMemberDetail,
+  getMyStats,
   getTimeseries,
   setCsrfToken,
   setUnauthorizedHandler,
@@ -248,6 +249,7 @@ describe("apiFetch", () => {
       filters: { emoji_source: "unicode" },
     });
     await getInventoryStickerDetail("snap/1", { stickerId: "456" });
+    await getMyStats("snap/1", { channels: ["10"], emoji_source: "unicode" });
 
     const urls = fetchMock.mock.calls.map((call) => call[0] as string);
     expect(urls[0]).toBe(
@@ -261,6 +263,9 @@ describe("apiFetch", () => {
     );
     expect(urls[3]).toBe(
       "/api/snapshots/snap%2F1/inventory/stickers/detail?sticker_id=456",
+    );
+    expect(urls[4]).toBe(
+      "/api/snapshots/snap%2F1/me?channels=10&emoji_source=unicode",
     );
   });
 });

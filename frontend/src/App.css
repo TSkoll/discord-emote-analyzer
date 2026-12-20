@@ -1831,6 +1831,42 @@ button.dea-chip:hover {
   gap: 18px;
 }
 
+.dea-my-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  padding: 16px 18px;
+  border: 2px solid var(--dea-line);
+  background: var(--dea-card);
+}
+
+.dea-my-name {
+  margin: 4px 0 0;
+  font: 700 24px/1.1 var(--eva-telop), sans-serif;
+  letter-spacing: 0.03em;
+  color: var(--dea-ink);
+  overflow-wrap: anywhere;
+}
+
+.dea-my-hero .dea-eyebrow {
+  margin: 0;
+}
+
+.dea-my-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--dea-accent);
+  background: var(--dea-card-2);
+  font: 400 11.5px/1.6 var(--eva-mono), monospace;
+  color: var(--dea-muted);
+}
+
+.dea-my-breakdowns {
+  gap: 18px;
+}
+
 .dea-kpi-grid {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }

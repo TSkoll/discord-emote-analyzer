@@ -34,6 +34,7 @@ import { MessageEmojisTab, ReactionsTab } from "./EmojiTabs";
 import { FiltersBar } from "./FiltersBar";
 import { InventoryTab } from "./InventoryTab";
 import { MembersTab } from "./MembersTab";
+import { MyStatsTab } from "./MyStatsTab";
 import { OverviewTab } from "./OverviewTab";
 import { StickersTab } from "./StickersTab";
 import { DASHBOARD_TABS, isDashboardTab, type DashboardTab } from "./tabs";
@@ -260,6 +261,11 @@ function DashboardContent({ snapshotId }: { snapshotId: string }) {
                 summary={summary}
                 onViewAll={setTab}
               />
+            </TabGate>
+          </TabsPanel>
+          <TabsPanel value="my-stats" className="eu-tabpanel dea-tabpanel">
+            <TabGate ready={filtersReady} dateError={dateError}>
+              <MyStatsTab snapshotId={snapshotId} filters={apiFilters} summary={summary} />
             </TabGate>
           </TabsPanel>
           <TabsPanel value="message-emojis" className="eu-tabpanel dea-tabpanel">

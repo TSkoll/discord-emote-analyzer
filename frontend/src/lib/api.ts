@@ -296,6 +296,14 @@ export interface TimeseriesResponse {
   points: TimeseriesPoint[];
 }
 
+export interface MyActivityPoint {
+  bucket_start: number;
+  messages: number;
+  message_emoji: number;
+  reaction: number;
+  sticker: number;
+}
+
 export type EmojiUsageKind = "messages" | "reactions";
 export type EmojiAssetSource = "guild" | "external" | "unicode";
 
@@ -458,6 +466,25 @@ export interface MemberDetailResponse {
   sticker_sends: number;
   total_actions: number;
   timeseries: CountPoint[];
+  top_emojis: DetailEmojiRow[];
+  channels: DetailChannelRow[];
+}
+
+export interface MyStatsResponse {
+  member: MemberUser;
+  in_snapshot: boolean;
+  total_actions: number;
+  messages_sent: number;
+  emoji_occurrences: number;
+  emoji_messages: number;
+  reaction_adds: number;
+  normal_reactions: number;
+  super_reactions: number;
+  sticker_sends: number;
+  rank: number | null;
+  ranked_members: number;
+  active_days: number;
+  timeseries: MyActivityPoint[];
   top_emojis: DetailEmojiRow[];
   channels: DetailChannelRow[];
 }
@@ -818,6 +845,15 @@ export function getTimeseries(
 ): Promise<TimeseriesResponse> {
   return apiFetch<TimeseriesResponse>(`/snapshots/${seg(snapshotId)}/timeseries`, {
     query: analyticsQuery({ granularity }, filters),
+  });
+}
+
+export function getMyStats(
+  snapshotId: string,
+  filters?: AnalyticsFilterParams,
+): Promise<MyStatsResponse> {
+  return apiFetch<MyStatsResponse>(`/snapshots/${seg(snapshotId)}/me`, {
+    query: analyticsQuery({}, filters),
   });
 }
 
