@@ -2593,6 +2593,10 @@ async fn my_stats_report_viewer_activity_rank_and_empty_state() {
     assert_eq!(alice_me.json["top_emojis"][0]["count"], 2);
     assert_eq!(alice_me.json["channels"][0]["channel_id"], T1);
     assert_eq!(alice_me.json["channels"][0]["count"], 4);
+    assert_eq!(alice_me.json["channels"][0]["messages_sent"], 1);
+    assert_eq!(alice_me.json["channels"][1]["channel_id"], TH3);
+    assert_eq!(alice_me.json["channels"][1]["count"], 1);
+    assert_eq!(alice_me.json["channels"][1]["messages_sent"], 1);
 
     let day_ms = 86_400_000i64;
     let jan09 = chrono::DateTime::parse_from_rfc3339("2026-01-09T00:00:00Z")
@@ -2653,6 +2657,12 @@ async fn my_stats_report_viewer_activity_rank_and_empty_state() {
         filtered.json["top_emojis"].as_array().unwrap().len(),
         1,
         "source filter removes server/external emoji"
+    );
+    assert_eq!(filtered.json["channels"][0]["channel_id"], T1);
+    assert_eq!(filtered.json["channels"][0]["count"], 2);
+    assert_eq!(
+        filtered.json["channels"][0]["messages_sent"], 1,
+        "channel message counts follow date/channel scope but ignore emoji source"
     );
     let filtered_points = filtered.json["timeseries"].as_array().unwrap();
     assert_eq!(filtered_points.len(), snapshot_day_count);

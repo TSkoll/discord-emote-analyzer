@@ -181,6 +181,29 @@ async fn combined_totals_by_emoji(
     Ok(totals)
 }
 
+/// Included messages sent per channel by one member, using the message-volume filter rules
+/// (ignores emoji source and reaction kind; respects dates, channels and author scope).
+async fn member_message_totals_by_channel(
+    pool: &SqlitePool,
+    f: &AnalyticsFilter,
+    user_id: &str,
+) -> Result<HashMap<String, i64>, sqlx::Error> {
+    let message_filter = f.for_messages();
+    let mut qb = QueryBuilder::<Sqlite>::new(
+        "SELECT msg.channel_id, COUNT(*) FROM scan_messages msg WHERE msg.scan_id = ",
+    );
+    qb.push_bind(&f.scan_id);
+    push_filters(&mut qb, &message_filter, "msg", FactTable::MessageEmoji);
+    qb.push(" AND msg.author_id = ").push_bind(user_id);
+    qb.push(" GROUP BY msg.channel_id");
+    Ok(qb
+        .build_query_as::<(String, i64)>()
+        .fetch_all(pool)
+        .await?
+        .into_iter()
+        .collect())
+}
+
 /// Combined emote totals per channel for one member.
 async fn combined_channel_totals_for_member(
     pool: &SqlitePool,
@@ -468,6 +491,17 @@ pub struct MyActivityPoint {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct MyStatsChannelRow {
+    pub channel_id: String,
+    pub name: String,
+    /// Combined emote actions by the viewer in this channel (message emoji + reactions + stickers).
+    pub count: i64,
+    /// Included messages sent by the viewer in this channel (date/channel scope; ignores
+    /// emoji source and reaction kind filters, matching the overall messages-sent KPI).
+    pub messages_sent: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct MyStatsResponse {
     pub member: MemberUser,
     /// True when the signed-in account appears in this snapshot's captured users.
@@ -489,7 +523,7 @@ pub struct MyStatsResponse {
     /// Daily timeline spanning the full snapshot window (same bounds as detail charts).
     pub timeseries: Vec<MyActivityPoint>,
     pub top_emojis: Vec<DetailEmojiRow>,
-    pub channels: Vec<DetailChannelRow>,
+    pub channels: Vec<MyStatsChannelRow>,
 }
 
 /// Total emote actions per member in the active filter scope, used for viewer ranking.
@@ -665,7 +699,22 @@ pub async fn my_stats(
     let emoji_counts = combined_totals_by_emoji(pool, f, DetailScope::Member(&user.id)).await?;
     let top_emojis = detail_emoji_rows(emoji_counts, &emoji_meta, TOP_EMOJIS_LIMIT);
     let channel_counts = combined_channel_totals_for_member(pool, f, &user.id).await?;
-    let channels = detail_channel_rows(channel_counts, &channel_meta, TOP_CHANNELS_LIMIT);
+    let channel_messages = member_message_totals_by_channel(pool, f, &user.id).await?;
+    let mut channel_rows: Vec<(String, i64)> = channel_counts.into_iter().collect();
+    channel_rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let channels: Vec<MyStatsChannelRow> = channel_rows
+        .into_iter()
+        .take(TOP_CHANNELS_LIMIT)
+        .map(|(channel_id, count)| MyStatsChannelRow {
+            name: channel_meta
+                .get(&channel_id)
+                .map(|c| c.name.clone())
+                .unwrap_or_else(|| format!("channel-{channel_id}")),
+            messages_sent: channel_messages.get(&channel_id).copied().unwrap_or(0),
+            channel_id,
+            count,
+        })
+        .collect();
 
     Ok(MyStatsResponse {
         member,
