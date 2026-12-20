@@ -18,6 +18,7 @@ backend/target/
 # Frontend dependencies and build output (built inside Docker)
 frontend/node_modules/
 frontend/dist/
+frontend/bundle-analysis/
 frontend/.vite/
 **/*.tsbuildinfo
 

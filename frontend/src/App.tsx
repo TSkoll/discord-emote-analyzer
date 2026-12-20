@@ -1,21 +1,47 @@
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider, useAuth } from "@/auth/AuthContext";
 import { EvaProgress } from "@/components/evangelion/progress";
 import { EvaShell } from "@/components/evangelion/shell";
-import { ErrorPanel } from "@/components/States";
+import { AppPage } from "@/components/Page";
+import { ErrorPanel, LoadingPanel } from "@/components/States";
 import { ThemeSwitch } from "@/components/ThemeSwitch";
 import { ApiError } from "@/lib/api";
-import { DashboardPage } from "@/pages/dashboard/DashboardPage";
-import { GuildHomePage } from "@/pages/GuildHomePage";
-import { GuildsPage } from "@/pages/GuildsPage";
 import { LoginPage } from "@/pages/LoginPage";
-import { NotFoundPage } from "@/pages/NotFoundPage";
-import { ScanConfigPage } from "@/pages/ScanConfigPage";
-import { ScanProgressPage } from "@/pages/ScanProgressPage";
 import { ThemeProvider, useTheme } from "@/theme/ThemeContext";
 import "@/App.css";
+
+// Route-level code splitting: authenticated pages load on demand instead of
+// shipping the scan/dashboard code to every visitor.
+const GuildsPage = lazy(() =>
+  import("@/pages/GuildsPage").then((module) => ({ default: module.GuildsPage })),
+);
+const GuildHomePage = lazy(() =>
+  import("@/pages/GuildHomePage").then((module) => ({ default: module.GuildHomePage })),
+);
+const ScanConfigPage = lazy(() =>
+  import("@/pages/ScanConfigPage").then((module) => ({ default: module.ScanConfigPage })),
+);
+const ScanProgressPage = lazy(() =>
+  import("@/pages/ScanProgressPage").then((module) => ({ default: module.ScanProgressPage })),
+);
+const DashboardPage = lazy(() =>
+  import("@/pages/dashboard/DashboardPage").then((module) => ({
+    default: module.DashboardPage,
+  })),
+);
+const NotFoundPage = lazy(() =>
+  import("@/pages/NotFoundPage").then((module) => ({ default: module.NotFoundPage })),
+);
+
+function RouteLoadingScreen() {
+  return (
+    <AppPage>
+      <LoadingPanel label="Loading page" />
+    </AppPage>
+  );
+}
 
 /** Don't retry client errors (4xx); retry network failures and 5xx once. */
 function shouldRetry(failureCount: number, error: unknown): boolean {
@@ -94,15 +120,17 @@ function AppRoutes() {
   if (!me) return <LoginPage />;
 
   return (
-    <Routes>
-      <Route path="/" element={<GuildsPage />} />
-      <Route path="/login" element={<Navigate to="/" replace />} />
-      <Route path="/guilds/:guildId" element={<GuildHomePage />} />
-      <Route path="/guilds/:guildId/scan/new" element={<ScanConfigPage />} />
-      <Route path="/scans/:scanId" element={<ScanProgressPage />} />
-      <Route path="/snapshots/:snapshotId" element={<DashboardPage />} />
-      <Route path="*" element={<NotFoundPage />} />
-    </Routes>
+    <Suspense fallback={<RouteLoadingScreen />}>
+      <Routes>
+        <Route path="/" element={<GuildsPage />} />
+        <Route path="/login" element={<Navigate to="/" replace />} />
+        <Route path="/guilds/:guildId" element={<GuildHomePage />} />
+        <Route path="/guilds/:guildId/scan/new" element={<ScanConfigPage />} />
+        <Route path="/scans/:scanId" element={<ScanProgressPage />} />
+        <Route path="/snapshots/:snapshotId" element={<DashboardPage />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Routes>
+    </Suspense>
   );
 }
 

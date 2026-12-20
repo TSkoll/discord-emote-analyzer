@@ -17,7 +17,7 @@ Run everything from `frontend/` with pnpm:
 | --- | --- |
 | `pnpm install` | Install dependencies |
 | `pnpm dev` | Vite dev server at `http://localhost:5173` (proxies `/api` to `http://127.0.0.1:3000`) |
-| `pnpm build` | `tsc --noEmit && vite build` → `dist/` |
+| `pnpm build` | `tsc --noEmit && vite build` → `dist/` plus bundle analysis in `bundle-analysis/` (`index.html` treemap + `stats.json`) |
 | `pnpm typecheck` | `tsc --noEmit` |
 | `pnpm test` | `vitest run` — unit tests for `src/lib/format.ts` and `src/lib/api.ts` |
 | `pnpm preview` | Serve the production build locally (no `/api` proxy; use a reverse proxy or the backend) |
@@ -266,9 +266,12 @@ pnpm dlx shadcn@latest add https://www.ff.bio/r/eva-all.json -y
   many additional components (`EvaBarChart`, `EvaStatusPlate`, `EvaMeter`,
   `EvaSyncBlock`, `EvaWaveform`, `EvaEmergency`, `flow.tsx`/`EvaFlow`,
   `topo-map.tsx`/`EvaTopoMap`, `hex-field`, `system-map`, …). They remain
-  available and intact under `src/components/evangelion/` for future use; files
-  not imported by the app (including `flow.tsx` → `@xyflow/react` and
-  `topo-map.tsx` → `three`) are not bundled.
+  available and intact under `src/components/evangelion/` for future use.
+  `flow.tsx` (`@xyflow/react`) and `topo-map.tsx` (`three`) are optional
+  showcase components that the app does not use: their packages are not
+  installed, both files are excluded from `tsconfig.json`, and they are not
+  bundled. Re-add the packages and remove the `exclude` entries if you want to
+  use them.
 
 ## Testing & verification
 
@@ -281,8 +284,13 @@ pnpm dlx shadcn@latest add https://www.ff.bio/r/eva-all.json -y
   and comparisons, and API fetch behaviour (credentials, query strings including
   `sort_dir` and member/channel/inventory detail URLs plus the `/me` personal-stats URL, CSRF headers and lazy
   token fetch, 204, typed errors, 401 handler, network failures).
-- `pnpm build` — passes; Vite reports a >500 kB main chunk warning (single
-  bundle with `@ui-sdk/*`; no route-level code splitting yet).
+- `pnpm build` — passes past the former >500 kB single-chunk warning. Routes are
+  code-split with `React.lazy`, and dashboard tabs load on demand, so the entry
+  chunk (~390 kB minified / ~125 kB gzip) contains only the app shell, auth,
+  login, and shared runtime; scan/dashboard pages and each tab get their own
+  chunks. Every build also writes `bundle-analysis/index.html` (rollup-plugin-visualizer
+  treemap with gzip/brotli sizes) and `bundle-analysis/stats.json` (raw data);
+  CI uploads both as the `frontend-bundle-analysis` artifact.
 - **Visual/behavioural verification** was run during development against the
   production build served alongside a temporary, uncommitted mock API server
   and driven with Playwright + headless Microsoft Edge. 58 checks passed,

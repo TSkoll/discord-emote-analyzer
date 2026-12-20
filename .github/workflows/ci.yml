@@ -120,3 +120,11 @@ jobs:
       - name: Build
         working-directory: frontend
         run: pnpm build
+
+      - name: Upload bundle analysis
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-bundle-analysis
+          path: frontend/bundle-analysis/
+          if-no-files-found: error
+          retention-days: 14

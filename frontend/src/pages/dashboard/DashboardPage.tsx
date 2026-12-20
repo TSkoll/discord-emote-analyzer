@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useMemo, useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
@@ -29,15 +29,39 @@ import {
   toApiFilters,
   type DashboardFilters,
 } from "@/lib/format";
-import { ChannelsTab } from "./ChannelsTab";
-import { MessageEmojisTab, ReactionsTab } from "./EmojiTabs";
 import { FiltersBar } from "./FiltersBar";
-import { InventoryTab } from "./InventoryTab";
-import { MembersTab } from "./MembersTab";
-import { MyStatsTab } from "./MyStatsTab";
-import { OverviewTab } from "./OverviewTab";
-import { StickersTab } from "./StickersTab";
 import { DASHBOARD_TABS, isDashboardTab, type DashboardTab } from "./tabs";
+
+// Tabs load on demand; only the selected panel's chunk is fetched. EmojiTabs
+// exports both Message Emojis and Reactions so they share one chunk.
+const OverviewTab = lazy(() =>
+  import("./OverviewTab").then((module) => ({ default: module.OverviewTab })),
+);
+const MyStatsTab = lazy(() =>
+  import("./MyStatsTab").then((module) => ({ default: module.MyStatsTab })),
+);
+const MessageEmojisTab = lazy(() =>
+  import("./EmojiTabs").then((module) => ({ default: module.MessageEmojisTab })),
+);
+const ReactionsTab = lazy(() =>
+  import("./EmojiTabs").then((module) => ({ default: module.ReactionsTab })),
+);
+const StickersTab = lazy(() =>
+  import("./StickersTab").then((module) => ({ default: module.StickersTab })),
+);
+const MembersTab = lazy(() =>
+  import("./MembersTab").then((module) => ({ default: module.MembersTab })),
+);
+const ChannelsTab = lazy(() =>
+  import("./ChannelsTab").then((module) => ({ default: module.ChannelsTab })),
+);
+const InventoryTab = lazy(() =>
+  import("./InventoryTab").then((module) => ({ default: module.InventoryTab })),
+);
+
+function TabSuspense({ label, children }: { label: string; children: ReactNode }) {
+  return <Suspense fallback={<LoadingPanel label={`Loading ${label}`} />}>{children}</Suspense>;
+}
 
 function TabGate({
   ready,
@@ -255,47 +279,63 @@ function DashboardContent({ snapshotId }: { snapshotId: string }) {
 
           <TabsPanel value="overview" className="eu-tabpanel dea-tabpanel">
             <TabGate ready={filtersReady} dateError={dateError}>
-              <OverviewTab
-                snapshotId={snapshotId}
-                filters={apiFilters}
-                summary={summary}
-                onViewAll={setTab}
-              />
+              <TabSuspense label="overview">
+                <OverviewTab
+                  snapshotId={snapshotId}
+                  filters={apiFilters}
+                  summary={summary}
+                  onViewAll={setTab}
+                />
+              </TabSuspense>
             </TabGate>
           </TabsPanel>
           <TabsPanel value="my-stats" className="eu-tabpanel dea-tabpanel">
             <TabGate ready={filtersReady} dateError={dateError}>
-              <MyStatsTab snapshotId={snapshotId} filters={apiFilters} summary={summary} />
+              <TabSuspense label="your stats">
+                <MyStatsTab snapshotId={snapshotId} filters={apiFilters} summary={summary} />
+              </TabSuspense>
             </TabGate>
           </TabsPanel>
           <TabsPanel value="message-emojis" className="eu-tabpanel dea-tabpanel">
             <TabGate ready={filtersReady} dateError={dateError}>
-              <MessageEmojisTab snapshotId={snapshotId} filters={apiFilters} />
+              <TabSuspense label="message emojis">
+                <MessageEmojisTab snapshotId={snapshotId} filters={apiFilters} />
+              </TabSuspense>
             </TabGate>
           </TabsPanel>
           <TabsPanel value="reactions" className="eu-tabpanel dea-tabpanel">
             <TabGate ready={filtersReady} dateError={dateError}>
-              <ReactionsTab snapshotId={snapshotId} filters={apiFilters} />
+              <TabSuspense label="reactions">
+                <ReactionsTab snapshotId={snapshotId} filters={apiFilters} />
+              </TabSuspense>
             </TabGate>
           </TabsPanel>
           <TabsPanel value="stickers" className="eu-tabpanel dea-tabpanel">
             <TabGate ready={filtersReady} dateError={dateError}>
-              <StickersTab snapshotId={snapshotId} filters={apiFilters} />
+              <TabSuspense label="stickers">
+                <StickersTab snapshotId={snapshotId} filters={apiFilters} />
+              </TabSuspense>
             </TabGate>
           </TabsPanel>
           <TabsPanel value="members" className="eu-tabpanel dea-tabpanel">
             <TabGate ready={filtersReady} dateError={dateError}>
-              <MembersTab snapshotId={snapshotId} filters={apiFilters} />
+              <TabSuspense label="members">
+                <MembersTab snapshotId={snapshotId} filters={apiFilters} />
+              </TabSuspense>
             </TabGate>
           </TabsPanel>
           <TabsPanel value="channels" className="eu-tabpanel dea-tabpanel">
             <TabGate ready={filtersReady} dateError={dateError}>
-              <ChannelsTab snapshotId={snapshotId} filters={apiFilters} />
+              <TabSuspense label="channels">
+                <ChannelsTab snapshotId={snapshotId} filters={apiFilters} />
+              </TabSuspense>
             </TabGate>
           </TabsPanel>
           <TabsPanel value="inventory" className="eu-tabpanel dea-tabpanel">
             <TabGate ready={filtersReady} dateError={dateError}>
-              <InventoryTab snapshotId={snapshotId} filters={apiFilters} />
+              <TabSuspense label="inventory">
+                <InventoryTab snapshotId={snapshotId} filters={apiFilters} />
+              </TabSuspense>
             </TabGate>
           </TabsPanel>
         </Tabs>
