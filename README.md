@@ -123,7 +123,7 @@ Two workflows live in [`.github/workflows`](.github/workflows):
 - **CI** (`ci.yml`) runs on pushes to `main`, pull requests and manual dispatch:
   - Backend: `cargo build --locked --all-targets`, `cargo test --locked --all-targets`, `cargo fmt --all --check`, and `cargo clippy --locked --all-targets -- -D warnings` in `backend/` (with cargo caching).
   - Frontend: `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test`, and `pnpm build` in `frontend/` on Node 24 with pnpm 12.21.0.
-- **Release** (`release.yml`) runs on pushes to `main` and manual dispatch. It builds the root `Dockerfile` and pushes a `linux/amd64` image to Docker Hub tagged `latest` and the backend `Cargo.toml` version (for example `0.1.0`), using GitHub Actions build cache.
+- **Release** (`release.yml`) runs on pushes to `main` and manual dispatch. It builds the root `Dockerfile` and pushes a `linux/amd64` image to Docker Hub tagged `latest` and the backend `Cargo.toml` version (for example `1.0.0`), using GitHub Actions build cache.
 
 To enable the release workflow, configure the repository:
 
