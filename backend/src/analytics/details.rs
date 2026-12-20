@@ -4,6 +4,7 @@ use serde::Serialize;
 use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 
 use crate::error::AppError;
+use crate::models::UserProfile;
 use crate::scanner::ScanRecord;
 
 use super::leaderboards::{
@@ -11,8 +12,8 @@ use super::leaderboards::{
     snapshot_day_bounds, zero_fill_days,
 };
 use super::{
-    AnalyticsFilter, ChannelMetaRow, EmojiMetaRow, FactTable, UserMetaRow, load_channel_meta,
-    load_emoji_meta, load_user_meta, push_filters,
+    AnalyticsFilter, ChannelMetaRow, DAY_MS, EmojiMetaRow, FactTable, UserMetaRow,
+    load_channel_meta, load_emoji_meta, load_user_meta, push_filters,
 };
 
 const TOP_USERS_LIMIT: usize = 10;
@@ -333,30 +334,27 @@ pub struct MemberDetailResponse {
     pub channels: Vec<DetailChannelRow>,
 }
 
-pub async fn member_detail(
+struct MemberStats {
+    messages_sent: i64,
+    emoji_occurrences: i64,
+    emoji_messages: i64,
+    reaction_adds: i64,
+    normal_reactions: i64,
+    super_reactions: i64,
+    sticker_sends: i64,
+}
+
+impl MemberStats {
+    fn total_actions(&self) -> i64 {
+        self.emoji_occurrences + self.reaction_adds + self.sticker_sends
+    }
+}
+
+async fn compute_member_stats(
     pool: &SqlitePool,
-    scan: &ScanRecord,
     f: &AnalyticsFilter,
     user_id: &str,
-) -> Result<MemberDetailResponse, AppError> {
-    let users = load_user_meta(pool, &scan.id).await?;
-    let Some(meta) = users.get(user_id) else {
-        return Err(AppError::NotFound(
-            "Member not found in this snapshot.".to_string(),
-        ));
-    };
-    let member = MemberUser {
-        id: meta.user_id.clone(),
-        username: meta.username.clone(),
-        global_name: meta.global_name.clone(),
-        avatar: meta.avatar.clone(),
-        is_bot: meta.is_bot,
-        is_webhook: meta.is_webhook,
-    };
-    let emoji_meta = load_emoji_meta(pool, &scan.id).await?;
-    let channel_meta = load_channel_meta_map(pool, &scan.id).await?;
-    let day_bounds = snapshot_day_bounds(pool, scan).await?;
-
+) -> Result<MemberStats, sqlx::Error> {
     let mut qb = QueryBuilder::<Sqlite>::new(
         "SELECT COALESCE(SUM(m.occurrences), 0), COUNT(DISTINCT m.message_id) FROM message_emoji_usage m WHERE m.scan_id = ",
     );
@@ -397,6 +395,42 @@ pub async fn member_detail(
     qb.push(" AND msg.author_id = ").push_bind(user_id);
     let messages_sent: i64 = qb.build_query_scalar().fetch_one(pool).await?;
 
+    Ok(MemberStats {
+        messages_sent,
+        emoji_occurrences,
+        emoji_messages,
+        reaction_adds,
+        normal_reactions,
+        super_reactions,
+        sticker_sends,
+    })
+}
+
+pub async fn member_detail(
+    pool: &SqlitePool,
+    scan: &ScanRecord,
+    f: &AnalyticsFilter,
+    user_id: &str,
+) -> Result<MemberDetailResponse, AppError> {
+    let users = load_user_meta(pool, &scan.id).await?;
+    let Some(meta) = users.get(user_id) else {
+        return Err(AppError::NotFound(
+            "Member not found in this snapshot.".to_string(),
+        ));
+    };
+    let member = MemberUser {
+        id: meta.user_id.clone(),
+        username: meta.username.clone(),
+        global_name: meta.global_name.clone(),
+        avatar: meta.avatar.clone(),
+        is_bot: meta.is_bot,
+        is_webhook: meta.is_webhook,
+    };
+    let emoji_meta = load_emoji_meta(pool, &scan.id).await?;
+    let channel_meta = load_channel_meta_map(pool, &scan.id).await?;
+    let day_bounds = snapshot_day_bounds(pool, scan).await?;
+    let stats = compute_member_stats(pool, f, user_id).await?;
+
     let emoji_counts = combined_totals_by_emoji(pool, f, DetailScope::Member(user_id)).await?;
     let top_emojis = detail_emoji_rows(emoji_counts, &emoji_meta, TOP_EMOJIS_LIMIT);
     let channel_counts = combined_channel_totals_for_member(pool, f, user_id).await?;
@@ -406,14 +440,247 @@ pub async fn member_detail(
 
     Ok(MemberDetailResponse {
         member,
-        messages_sent,
-        emoji_occurrences,
-        emoji_messages,
-        reaction_adds,
-        normal_reactions,
-        super_reactions,
-        sticker_sends,
-        total_actions: emoji_occurrences + reaction_adds + sticker_sends,
+        messages_sent: stats.messages_sent,
+        emoji_occurrences: stats.emoji_occurrences,
+        emoji_messages: stats.emoji_messages,
+        reaction_adds: stats.reaction_adds,
+        normal_reactions: stats.normal_reactions,
+        super_reactions: stats.super_reactions,
+        sticker_sends: stats.sticker_sends,
+        total_actions: stats.total_actions(),
+        timeseries,
+        top_emojis,
+        channels,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Personal ("my stats") view for the signed-in viewer
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MyActivityPoint {
+    pub bucket_start: i64,
+    pub messages: i64,
+    pub message_emoji: i64,
+    pub reaction: i64,
+    pub sticker: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MyStatsResponse {
+    pub member: MemberUser,
+    /// True when the signed-in account appears in this snapshot's captured users.
+    pub in_snapshot: bool,
+    pub total_actions: i64,
+    pub messages_sent: i64,
+    pub emoji_occurrences: i64,
+    pub emoji_messages: i64,
+    pub reaction_adds: i64,
+    pub normal_reactions: i64,
+    pub super_reactions: i64,
+    pub sticker_sends: i64,
+    /// Competition rank by total emotes among active members in the active filter scope
+    /// (None when the viewer has no emote actions in scope).
+    pub rank: Option<i64>,
+    pub ranked_members: i64,
+    /// UTC days with at least one of the viewer's messages or emote actions in scope.
+    pub active_days: i64,
+    /// Daily timeline spanning the full snapshot window (same bounds as detail charts).
+    pub timeseries: Vec<MyActivityPoint>,
+    pub top_emojis: Vec<DetailEmojiRow>,
+    pub channels: Vec<DetailChannelRow>,
+}
+
+/// Total emote actions per member in the active filter scope, used for viewer ranking.
+async fn member_totals_in_scope(
+    pool: &SqlitePool,
+    f: &AnalyticsFilter,
+) -> Result<Vec<(String, i64)>, sqlx::Error> {
+    let mut qb = QueryBuilder::<Sqlite>::new(
+        "SELECT uid, SUM(cnt) AS total FROM (SELECT m.author_id AS uid, m.occurrences AS cnt FROM message_emoji_usage m WHERE m.scan_id = ",
+    );
+    qb.push_bind(&f.scan_id);
+    push_filters(&mut qb, f, "m", FactTable::MessageEmoji);
+    qb.push(" UNION ALL SELECT s.author_id AS uid, s.occurrences AS cnt FROM sticker_usage s WHERE s.scan_id = ")
+        .push_bind(&f.scan_id);
+    push_filters(&mut qb, f, "s", FactTable::Sticker);
+    qb.push(" UNION ALL SELECT r.reactor_id AS uid, 1 AS cnt FROM reaction_reactors r WHERE r.scan_id = ")
+        .push_bind(&f.scan_id);
+    push_filters(&mut qb, f, "r", FactTable::Reaction);
+    qb.push(") AS per_user GROUP BY uid");
+    qb.build_query_as::<(String, i64)>().fetch_all(pool).await
+}
+
+/// Viewer daily messages + emote facts, zero-filled across the full snapshot window.
+async fn viewer_daily_activity(
+    pool: &SqlitePool,
+    f: &AnalyticsFilter,
+    user_id: &str,
+    bounds: Option<(i64, i64)>,
+) -> Result<Vec<MyActivityPoint>, sqlx::Error> {
+    let mut daily: BTreeMap<i64, (i64, i64, i64, i64)> = BTreeMap::new();
+
+    let message_filter = f.for_messages();
+    let mut qb = QueryBuilder::<Sqlite>::new(
+        "SELECT CAST(msg.message_ts / 86400000 AS INTEGER) * 86400000 AS bucket, COUNT(*) FROM scan_messages msg WHERE msg.scan_id = ",
+    );
+    qb.push_bind(&f.scan_id);
+    push_filters(&mut qb, &message_filter, "msg", FactTable::MessageEmoji);
+    qb.push(" AND msg.author_id = ")
+        .push_bind(user_id)
+        .push(" GROUP BY bucket ORDER BY bucket");
+    for (bucket, count) in qb.build_query_as::<(i64, i64)>().fetch_all(pool).await? {
+        daily.entry(bucket).or_default().0 += count;
+    }
+
+    let mut qb = QueryBuilder::<Sqlite>::new(
+        "SELECT CAST(m.message_ts / 86400000 AS INTEGER) * 86400000 AS bucket, COALESCE(SUM(m.occurrences), 0) FROM message_emoji_usage m WHERE m.scan_id = ",
+    );
+    qb.push_bind(&f.scan_id);
+    push_filters(&mut qb, f, "m", FactTable::MessageEmoji);
+    qb.push(" AND m.author_id = ")
+        .push_bind(user_id)
+        .push(" GROUP BY bucket ORDER BY bucket");
+    for (bucket, count) in qb.build_query_as::<(i64, i64)>().fetch_all(pool).await? {
+        daily.entry(bucket).or_default().1 += count;
+    }
+
+    let mut qb = QueryBuilder::<Sqlite>::new(
+        "SELECT CAST(r.message_ts / 86400000 AS INTEGER) * 86400000 AS bucket, COUNT(*) FROM reaction_reactors r WHERE r.scan_id = ",
+    );
+    qb.push_bind(&f.scan_id);
+    push_filters(&mut qb, f, "r", FactTable::Reaction);
+    qb.push(" AND r.reactor_id = ")
+        .push_bind(user_id)
+        .push(" GROUP BY bucket ORDER BY bucket");
+    for (bucket, count) in qb.build_query_as::<(i64, i64)>().fetch_all(pool).await? {
+        daily.entry(bucket).or_default().2 += count;
+    }
+
+    let mut qb = QueryBuilder::<Sqlite>::new(
+        "SELECT CAST(s.message_ts / 86400000 AS INTEGER) * 86400000 AS bucket, COALESCE(SUM(s.occurrences), 0) FROM sticker_usage s WHERE s.scan_id = ",
+    );
+    qb.push_bind(&f.scan_id);
+    push_filters(&mut qb, f, "s", FactTable::Sticker);
+    qb.push(" AND s.author_id = ")
+        .push_bind(user_id)
+        .push(" GROUP BY bucket ORDER BY bucket");
+    for (bucket, count) in qb.build_query_as::<(i64, i64)>().fetch_all(pool).await? {
+        daily.entry(bucket).or_default().3 += count;
+    }
+
+    let (first, last) = match bounds {
+        Some((first, last)) => {
+            let first = first.div_euclid(DAY_MS) * DAY_MS;
+            let last = last.div_euclid(DAY_MS) * DAY_MS;
+            let first = daily.keys().next().map(|&d| d.min(first)).unwrap_or(first);
+            let last = daily
+                .keys()
+                .next_back()
+                .map(|&d| d.max(last))
+                .unwrap_or(last);
+            (first, last.max(first))
+        }
+        None => {
+            let Some(first) = daily.keys().next().copied() else {
+                return Ok(Vec::new());
+            };
+            let last = daily.keys().next_back().copied().unwrap_or(first);
+            (first, last)
+        }
+    };
+
+    let mut out = Vec::new();
+    let mut day = first;
+    let mut guard = 0usize;
+    while day <= last && guard < 20_000 {
+        let (messages, message_emoji, reaction, sticker) =
+            daily.get(&day).copied().unwrap_or_default();
+        out.push(MyActivityPoint {
+            bucket_start: day,
+            messages,
+            message_emoji,
+            reaction,
+            sticker,
+        });
+        day += DAY_MS;
+        guard += 1;
+    }
+    Ok(out)
+}
+
+pub async fn my_stats(
+    pool: &SqlitePool,
+    scan: &ScanRecord,
+    f: &AnalyticsFilter,
+    user: &UserProfile,
+) -> Result<MyStatsResponse, AppError> {
+    let users = load_user_meta(pool, &scan.id).await?;
+    let in_snapshot = users.contains_key(&user.id);
+    let member = match users.get(&user.id) {
+        Some(meta) => MemberUser {
+            id: meta.user_id.clone(),
+            username: meta.username.clone(),
+            global_name: meta.global_name.clone(),
+            avatar: meta.avatar.clone(),
+            is_bot: meta.is_bot,
+            is_webhook: meta.is_webhook,
+        },
+        None => MemberUser {
+            id: user.id.clone(),
+            username: user.username.clone(),
+            global_name: user.global_name.clone(),
+            avatar: user.avatar.clone(),
+            is_bot: false,
+            is_webhook: false,
+        },
+    };
+    let emoji_meta = load_emoji_meta(pool, &scan.id).await?;
+    let channel_meta = load_channel_meta_map(pool, &scan.id).await?;
+    let day_bounds = snapshot_day_bounds(pool, scan).await?;
+
+    let stats = compute_member_stats(pool, f, &user.id).await?;
+    let total_actions = stats.total_actions();
+
+    let member_totals = member_totals_in_scope(pool, f).await?;
+    let ranked_members = member_totals.len() as i64;
+    let rank = if total_actions > 0 {
+        Some(
+            1 + member_totals
+                .iter()
+                .filter(|(_, total)| *total > total_actions)
+                .count() as i64,
+        )
+    } else {
+        None
+    };
+
+    let timeseries = viewer_daily_activity(pool, f, &user.id, day_bounds).await?;
+    let active_days = timeseries
+        .iter()
+        .filter(|p| p.messages > 0 || p.message_emoji + p.reaction + p.sticker > 0)
+        .count() as i64;
+
+    let emoji_counts = combined_totals_by_emoji(pool, f, DetailScope::Member(&user.id)).await?;
+    let top_emojis = detail_emoji_rows(emoji_counts, &emoji_meta, TOP_EMOJIS_LIMIT);
+    let channel_counts = combined_channel_totals_for_member(pool, f, &user.id).await?;
+    let channels = detail_channel_rows(channel_counts, &channel_meta, TOP_CHANNELS_LIMIT);
+
+    Ok(MyStatsResponse {
+        member,
+        in_snapshot,
+        total_actions,
+        messages_sent: stats.messages_sent,
+        emoji_occurrences: stats.emoji_occurrences,
+        emoji_messages: stats.emoji_messages,
+        reaction_adds: stats.reaction_adds,
+        normal_reactions: stats.normal_reactions,
+        super_reactions: stats.super_reactions,
+        sticker_sends: stats.sticker_sends,
+        rank,
+        ranked_members,
+        active_days,
         timeseries,
         top_emojis,
         channels,

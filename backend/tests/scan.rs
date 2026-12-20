@@ -2481,6 +2481,145 @@ async fn detail_endpoints_cover_members_channels_and_inventory() {
     assert_eq!(missing_sticker.status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
+#[tokio::test]
+async fn my_stats_report_viewer_activity_rank_and_empty_state() {
+    let env = setup_fixture().await;
+    let admin = env.login_user("admin-1").await;
+    env.mock.add_oauth_user(&human_user(ALICE, "Alice"));
+    env.mock.set_user_guilds(ALICE, &[GUILD]);
+    let created = env
+        .post_admin(&format!("/api/guilds/{GUILD}/scans"), json!({}), &admin)
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+    let scan_id = created.json["scan"]["id"].as_str().unwrap().to_string();
+    let detail = wait_for_status(&env, &admin, &scan_id, &["completed", "failed"]).await;
+    assert_eq!(detail["scan"]["status"], "completed", "{detail}");
+    let snap = format!("/api/snapshots/{scan_id}");
+    let (snapshot_first, snapshot_last, snapshot_day_count) = fixture_snapshot_bounds(&detail);
+
+    // Admin not captured in the scan still gets a 200 with profile and zero stats.
+    let admin_me = env.get(&format!("{snap}/me"), &admin).await;
+    assert_eq!(admin_me.status, StatusCode::OK, "{}", admin_me.body);
+    assert_eq!(admin_me.json["member"]["id"], "admin-1");
+    assert_eq!(admin_me.json["member"]["username"], "Admin");
+    assert_eq!(admin_me.json["in_snapshot"], false);
+    assert_eq!(admin_me.json["total_actions"], 0);
+    assert_eq!(admin_me.json["messages_sent"], 0);
+    assert_eq!(admin_me.json["active_days"], 0);
+    assert!(admin_me.json["rank"].is_null());
+    assert_eq!(admin_me.json["ranked_members"], 5);
+    let admin_points = admin_me.json["timeseries"].as_array().unwrap();
+    assert_eq!(admin_points.len(), snapshot_day_count);
+    assert_eq!(admin_points[0]["bucket_start"], snapshot_first);
+    assert_eq!(admin_points.last().unwrap()["bucket_start"], snapshot_last);
+    assert!(admin_points.iter().all(|p| {
+        p["messages"].as_i64() == Some(0)
+            && p["message_emoji"].as_i64() == Some(0)
+            && p["reaction"].as_i64() == Some(0)
+            && p["sticker"].as_i64() == Some(0)
+    }));
+    assert!(admin_me.json["top_emojis"].as_array().unwrap().is_empty());
+    assert!(admin_me.json["channels"].as_array().unwrap().is_empty());
+
+    // Alice (a guild member) sees her own captured stats and rank.
+    let alice = env.login_user(ALICE).await;
+    let alice_me = env.get(&format!("{snap}/me"), &alice).await;
+    assert_eq!(alice_me.status, StatusCode::OK, "{}", alice_me.body);
+    assert_eq!(alice_me.json["member"]["id"], ALICE);
+    assert_eq!(alice_me.json["member"]["username"], "Alice");
+    assert_eq!(alice_me.json["in_snapshot"], true);
+    assert_eq!(alice_me.json["total_actions"], 5);
+    assert_eq!(alice_me.json["messages_sent"], 2);
+    assert_eq!(alice_me.json["emoji_occurrences"], 5);
+    assert_eq!(alice_me.json["emoji_messages"], 2);
+    assert_eq!(alice_me.json["reaction_adds"], 0);
+    assert_eq!(alice_me.json["sticker_sends"], 0);
+    assert_eq!(alice_me.json["rank"], 2);
+    assert_eq!(alice_me.json["ranked_members"], 5);
+    assert_eq!(alice_me.json["active_days"], 2);
+    assert_eq!(
+        alice_me.json["top_emojis"][0]["emoji"]["emoji_key"],
+        "unicode:🔥"
+    );
+    assert_eq!(alice_me.json["top_emojis"][0]["count"], 2);
+    assert_eq!(alice_me.json["channels"][0]["channel_id"], T1);
+    assert_eq!(alice_me.json["channels"][0]["count"], 4);
+
+    let day_ms = 86_400_000i64;
+    let jan09 = chrono::DateTime::parse_from_rfc3339("2026-01-09T00:00:00Z")
+        .unwrap()
+        .timestamp_millis();
+    let jan10 = jan09 + day_ms;
+    let alice_points = alice_me.json["timeseries"].as_array().unwrap();
+    assert_eq!(alice_points.len(), snapshot_day_count);
+    assert_eq!(alice_points[0]["bucket_start"], snapshot_first);
+    assert_eq!(alice_points.last().unwrap()["bucket_start"], snapshot_last);
+    let alice_jan09 = alice_points
+        .iter()
+        .find(|p| p["bucket_start"] == jan09)
+        .unwrap();
+    assert_eq!(alice_jan09["messages"], 1);
+    assert_eq!(alice_jan09["message_emoji"], 1);
+    assert_eq!(alice_jan09["reaction"], 0);
+    assert_eq!(alice_jan09["sticker"], 0);
+    let alice_jan10 = alice_points
+        .iter()
+        .find(|p| p["bucket_start"] == jan10)
+        .unwrap();
+    assert_eq!(alice_jan10["messages"], 1);
+    assert_eq!(alice_jan10["message_emoji"], 4);
+    assert_eq!(
+        alice_points
+            .iter()
+            .map(|p| p["messages"].as_i64().unwrap())
+            .sum::<i64>(),
+        2
+    );
+    assert_eq!(
+        alice_points
+            .iter()
+            .map(|p| p["message_emoji"].as_i64().unwrap())
+            .sum::<i64>(),
+        5
+    );
+
+    // Active filters narrow values/rank while the timeline still spans the snapshot.
+    let filtered = env
+        .get(
+            &format!(
+                "{snap}/me?emoji_source=unicode&from={jan10}&to={}",
+                jan10 + day_ms - 1
+            ),
+            &alice,
+        )
+        .await;
+    assert_eq!(filtered.status, StatusCode::OK, "{}", filtered.body);
+    assert_eq!(filtered.json["total_actions"], 2);
+    assert_eq!(filtered.json["emoji_occurrences"], 2);
+    assert_eq!(filtered.json["messages_sent"], 1);
+    assert_eq!(filtered.json["rank"], 1);
+    assert_eq!(filtered.json["ranked_members"], 4);
+    assert_eq!(filtered.json["active_days"], 1);
+    assert_eq!(
+        filtered.json["top_emojis"].as_array().unwrap().len(),
+        1,
+        "source filter removes server/external emoji"
+    );
+    let filtered_points = filtered.json["timeseries"].as_array().unwrap();
+    assert_eq!(filtered_points.len(), snapshot_day_count);
+    assert_eq!(filtered_points[0]["bucket_start"], snapshot_first);
+    assert_eq!(
+        filtered_points.last().unwrap()["bucket_start"],
+        snapshot_last
+    );
+    let filtered_jan10 = filtered_points
+        .iter()
+        .find(|p| p["bucket_start"] == jan10)
+        .unwrap();
+    assert_eq!(filtered_jan10["messages"], 1);
+    assert_eq!(filtered_jan10["message_emoji"], 2);
+}
+
 fn utc_day_ms(ms: i64) -> i64 {
     ms.div_euclid(86_400_000) * 86_400_000
 }

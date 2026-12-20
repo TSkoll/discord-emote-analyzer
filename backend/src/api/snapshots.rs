@@ -4,8 +4,8 @@ use axum::{Json, Router};
 use serde::Serialize;
 
 use crate::analytics::details::{
-    ChannelDetailResponse, InventoryEmojiDetailResponse, MemberDetailResponse, channel_detail,
-    inventory_emoji_detail, member_detail,
+    ChannelDetailResponse, InventoryEmojiDetailResponse, MemberDetailResponse, MyStatsResponse,
+    channel_detail, inventory_emoji_detail, member_detail, my_stats,
 };
 use crate::analytics::leaderboards::{
     ChannelListResponse, EmojiDetailResponse, EmojiListResponse, InventoryResponse,
@@ -254,6 +254,17 @@ async fn member_detail_handler(
     ))
 }
 
+async fn my_stats_handler(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(snapshot_id): Path<String>,
+    Query(raw): Query<RawQuery>,
+) -> Result<Json<MyStatsResponse>, AppError> {
+    let scan = accessible_completed_snapshot(&state, &auth, &snapshot_id).await?;
+    let filter = parse_filter(&scan.id, &raw)?;
+    Ok(Json(my_stats(&state.db, &scan, &filter, &auth.user).await?))
+}
+
 async fn channel_detail_handler(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -311,6 +322,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/snapshots", get(list_snapshots))
         .route("/snapshots/{snapshot_id}/summary", get(summary))
+        .route("/snapshots/{snapshot_id}/me", get(my_stats_handler))
         .route("/snapshots/{snapshot_id}/timeseries", get(timeseries))
         .route("/snapshots/{snapshot_id}/emojis", get(emojis))
         .route(
