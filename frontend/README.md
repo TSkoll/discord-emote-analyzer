@@ -63,7 +63,8 @@ every permission and returns 401/403/404 as appropriate.
   occurrences, normal/super reactions, stickers, rank among active members, and
   active UTC days. `MY DAILY ACTIVITY` is an `EvaLineChart` of messages sent and
   total emotes across the full snapshot window, followed by top emojis and top
-  channels tables. Viewers with no activity in scope, including admins not
+  channels tables (top channels shows both emote actions and messages sent).
+  Viewers with no activity in scope, including admins not
   captured in the scan, get an explanatory notice, zero tiles, a full-window
   flat-zero chart, and empty breakdown hints.
 - **Overview**: 8 KPI stat tiles (**Total emotes**, **Messages sent**,

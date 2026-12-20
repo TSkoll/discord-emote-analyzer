@@ -228,7 +228,7 @@ export function MyStatsTab({
 
       <div className="dea-detail-columns dea-my-breakdowns">
         <DetailEmojis emojis={detail.top_emojis} label="EMOTES" />
-        <DetailChannels channels={detail.channels} label="EMOTES" />
+        <DetailChannels channels={detail.channels} label="EMOTES" showMessagesSent />
       </div>
     </div>
   );

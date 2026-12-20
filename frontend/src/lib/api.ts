@@ -470,6 +470,13 @@ export interface MemberDetailResponse {
   channels: DetailChannelRow[];
 }
 
+export interface MyStatsChannelRow {
+  channel_id: string;
+  name: string;
+  count: number;
+  messages_sent: number;
+}
+
 export interface MyStatsResponse {
   member: MemberUser;
   in_snapshot: boolean;
@@ -486,7 +493,7 @@ export interface MyStatsResponse {
   active_days: number;
   timeseries: MyActivityPoint[];
   top_emojis: DetailEmojiRow[];
-  channels: DetailChannelRow[];
+  channels: MyStatsChannelRow[];
 }
 
 export interface ChannelRow {

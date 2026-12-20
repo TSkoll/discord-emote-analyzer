@@ -191,9 +191,12 @@ export function DetailEmojis({
 export function DetailChannels({
   channels,
   label = "USES",
+  showMessagesSent = false,
 }: {
-  channels: DetailChannelRow[];
+  channels: (DetailChannelRow & { messages_sent?: number })[];
   label?: string;
+  /** Adds a Messages sent column (used by the My Stats top channels table). */
+  showMessagesSent?: boolean;
 }) {
   return (
     <section className="dea-detail-section" aria-label="Top channels">
@@ -207,6 +210,7 @@ export function DetailChannels({
               <tr>
                 <th scope="col">Channel</th>
                 <th scope="col">{label}</th>
+                {showMessagesSent ? <th scope="col">Messages sent</th> : null}
               </tr>
             </thead>
             <tbody>
@@ -222,6 +226,11 @@ export function DetailChannels({
                     <span className="dea-cell-sub">ID {channel.channel_id}</span>
                   </td>
                   <td className="eu-td-mono dea-num">{formatNumber(channel.count)}</td>
+                  {showMessagesSent ? (
+                    <td className="eu-td-mono dea-num">
+                      {formatNumber(channel.messages_sent ?? 0)}
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>
